@@ -136,10 +136,10 @@ Si aparece una advertencia, no continues con la prueba funcional: sigue la soluc
 
 ## Instalacion alternativa con Git
 
-Usa esta opcion solo si ya tienes Git instalado. El clon de trabajo debe estar fuera de `ChatGPT\MCP`; la carpeta final sera la que contiene el MCP.
+Usa esta opcion solo si ya tienes Git instalado. El clon de trabajo se guardara en una carpeta temporal, fuera de `ChatGPT\MCP`.
 
 ```powershell
-$fuente = Join-Path $env:USERPROFILE 'Downloads\MCP-FreeCAD-source'
+$fuente = Join-Path $env:TEMP 'MCP-FreeCAD-source'
 git clone https://github.com/abcmexico/MCP.git $fuente
 Set-Location (Join-Path $fuente 'mcp-freecad-local')
 Set-ExecutionPolicy -Scope Process Bypass
