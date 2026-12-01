@@ -43,10 +43,10 @@ Repositorio: <https://github.com/abcmexico/MCP>
 
 ## Camino alternativo: clon con Git
 
-Abre PowerShell y ejecuta este bloque. El clon se guarda en Descargas para no mezclarlo con otros MCP:
+Abre PowerShell y ejecuta este bloque. El clon se guarda en una carpeta temporal para no mezclarlo con otros MCP:
 
 ```powershell
-$fuente = Join-Path $env:USERPROFILE 'Downloads\MCP-FreeCAD-source'
+$fuente = Join-Path $env:TEMP 'MCP-FreeCAD-source'
 git clone https://github.com/abcmexico/MCP.git $fuente
 Set-Location (Join-Path $fuente 'mcp-freecad-local')
 Set-ExecutionPolicy -Scope Process Bypass
