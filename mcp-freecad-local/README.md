@@ -42,32 +42,54 @@ Si tu OneDrive usa `Documents` en lugar de `Documentos`, usa esa variante. No me
 
 Dentro de la carpeta descomprimida encontraras una carpeta llamada `mcp-freecad-local`.
 
-### 2. Copia la carpeta al destino final
+### 2. Crea la carpeta final y posicionate con PowerShell
 
 1. Abre la carpeta `mcp-freecad-local` que acabas de descomprimir.
-2. Copiala completa dentro de:
+2. Haz clic en la barra de direcciones del Explorador.
+3. Escribe `powershell` y presiona **Enter**.
+4. Copia y pega este bloque completo:
 
-   ```text
-   C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP
+   ```powershell
+   $origen = (Get-Location).Path
+   if (-not (Test-Path -LiteralPath (Join-Path $origen 'setup.ps1'))) {
+     throw 'Abre PowerShell dentro de la carpeta mcp-freecad-local descargada de GitHub.'
+   }
+
+   $opciones = @(
+     (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+     (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+     (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+   )
+   $chatgpt = $opciones | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+   if (-not $chatgpt) {
+     $chatgpt = $opciones[0]
+     New-Item -ItemType Directory -Path $chatgpt -Force | Out-Null
+   }
+
+   $destino = Join-Path $chatgpt 'MCP\mcp-freecad-local'
+   if (Test-Path -LiteralPath $destino) {
+     throw "Ya existe $destino. Renombrala antes de continuar para no mezclar instalaciones."
+   }
+
+   New-Item -ItemType Directory -Path $destino -Force | Out-Null
+   Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
+   Set-Location -LiteralPath $destino
+   Write-Host 'Carpeta de instalacion:' -ForegroundColor Green
+   Write-Host (Get-Location).Path -ForegroundColor Green
+   Write-Host 'setup.ps1 encontrado:' (Test-Path -LiteralPath '.\setup.ps1') -ForegroundColor Green
    ```
 
-3. Comprueba que el resultado sea:
+El bloque busca `Documentos` o `Documents`, crea `ChatGPT\MCP\mcp-freecad-local`, copia ahi el paquete y deja PowerShell en esa carpeta.
 
-   ```text
-   ChatGPT\MCP\mcp-freecad-local\setup.ps1
-   ```
+La ultima linea debe mostrar `True` y la ruta debe terminar exactamente en:
+
+```text
+ChatGPT\MCP\mcp-freecad-local
+```
 
 Si ya existe `mcp-freecad-local`, no mezcles carpetas. Renombra la anterior como `mcp-freecad-local-backup` y conserva esa copia hasta terminar la validacion.
 
-### 3. Abre PowerShell en la carpeta correcta
-
-1. Abre `mcp-freecad-local` en el Explorador de archivos.
-2. Haz clic en la barra de direcciones.
-3. Escribe `powershell` y presiona **Enter**.
-
-La ventana debe abrirse en la carpeta que contiene `setup.ps1`.
-
-### 4. Ejecuta el instalador
+### 3. Ejecuta el instalador
 
 Copia y pega estas dos lineas en PowerShell:
 
@@ -90,7 +112,7 @@ El instalador:
 
 Responde `S` solo cuando estes de acuerdo con la pregunta mostrada. Si instala FreeCAD, completa el instalador oficial y despues vuelve a ejecutar `setup.ps1`.
 
-### 5. Conecta el MCP con Codex Desktop
+### 4. Conecta el MCP con Codex Desktop
 
 El instalador no modifica silenciosamente la configuracion de Codex. Al final mostrara un bloque parecido a este:
 
@@ -116,7 +138,7 @@ Para pegarlo:
 
 Si perdiste el bloque, vuelve a ejecutar `.\setup.ps1`. El instalador lo mostrara nuevamente.
 
-### 6. Comprueba la instalacion
+### 5. Comprueba la instalacion
 
 En la misma ventana de PowerShell ejecuta:
 
@@ -182,7 +204,7 @@ Las monedas iniciales son MXN, COP y USD.
 
 ### `setup.ps1` no se reconoce
 
-La ventana de PowerShell no esta en la carpeta correcta. Abre la carpeta `mcp-freecad-local`, escribe `powershell` en la barra de direcciones y vuelve a ejecutar el paso 4.
+La ventana de PowerShell no esta en la carpeta correcta. Abre la carpeta `mcp-freecad-local`, escribe `powershell` en la barra de direcciones y vuelve a ejecutar el paso 2.
 
 ### Falta Python
 
