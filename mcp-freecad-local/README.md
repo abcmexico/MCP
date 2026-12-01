@@ -203,7 +203,7 @@ Si `Copy-Item` informa que un archivo esta siendo usado por otro proceso, detent
 
 Tambien puedes pedir a Codex:
 
-    Actualiza este MCP desde https://github.com/abcmexico/MCP. Pide confirmacion antes de iniciar y avisame cuando deba reiniciar Codex.
+    Usa exclusivamente el servidor MCP llamado `freecad`, correspondiente al paquete local `mcp-freecad-local` instalado en `ChatGPT\\MCP\\mcp-freecad-local`. No uses otro MCP de FreeCAD. Ejecuta la herramienta `freecad_update_from_github` con la URL `https://github.com/abcmexico/MCP`, pide confirmacion antes de iniciar y avísame cuando deba reiniciar Codex Desktop.
 
 El MCP descarga la revision en una carpeta temporal, inicia un actualizador independiente, crea el respaldo, actualiza los archivos en sitio y ejecuta `setup.ps1` y `-CheckOnly`. Codex puede permanecer abierto durante ese proceso. Cuando el actualizador indique que termino, reinicia Codex Desktop.
 
