@@ -92,7 +92,24 @@ Desde mcp-freecad-local ejecuta:
 
     .\setup.ps1 -CheckOnly
 
-Debe mostrar FreeCAD, FreeCADCmd, el entorno virtual, Dependencias Python: dependencias OK, el complemento y la configuracion del puente.
+Debe mostrar FreeCAD, FreeCADCmd, el entorno virtual, Dependencias Python: dependencias OK, el complemento y la configuracion del puente. Node.js es informativo y puede no aparecer si no esta instalado.
+
+Un resultado correcto se parece a este. Las rutas y las versiones pueden cambiar:
+
+    Diagnostico MCP local para FreeCAD
+    Ruta del proyecto: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-freecad-local
+    Windows: Microsoft Windows 11 Home (64-bit)
+    Python: Python 3.12.10 [C:\Users\TU_USUARIO\AppData\Local\Programs\Python\Python312\python.exe]
+    Node.js: v24.14.0 [C:\Program Files\nodejs\node.exe]
+    FreeCAD: 1.1.4 [C:\Program Files\FreeCAD 1.1\bin\FreeCAD.exe]
+    FreeCADCmd: C:\Program Files\FreeCAD 1.1\bin\FreeCADCmd.exe
+    Entorno virtual: encontrado
+    Dependencias Python: dependencias OK
+    Complemento FreeCAD: instalado
+    Configuracion del puente: encontrada
+    Configuracion de Codex: encontrada; el bloque debe pegarse manualmente
+
+Lo importante es que aparezcan `encontrado`, `OK`, `instalado` y `encontrada` en las lineas anteriores. Si falta una de ellas, no continues con la prueba funcional.
 
 En una conversacion nueva de Codex solicita:
 
@@ -120,5 +137,6 @@ En una conversacion nueva de Codex solicita:
 - Faltan dependencias: ejecuta setup.ps1 con Internet disponible y repite -CheckOnly.
 - Codex no muestra el servidor: revisa %USERPROFILE%\.codex\config.toml, evita duplicar el bloque y reinicia Codex.
 - La carpeta final ya existe: renombrala como mcp-freecad-local-backup; no mezcles carpetas.
+
 
 
