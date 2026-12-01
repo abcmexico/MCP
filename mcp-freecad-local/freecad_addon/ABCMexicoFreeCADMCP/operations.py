@@ -168,8 +168,10 @@ def create_l_bracket(parameters: dict[str, Any]) -> dict[str, Any]:
     obj.Currency = parameters.get("currency") or ""
     obj.addProperty("App::PropertyFloat", "Quantity", "BOM")
     obj.Quantity = 1
-    obj.addProperty("App::PropertyFloat", "UnitCost", "BOM")
-    obj.UnitCost = float(parameters.get("unit_cost", 0) or 0)
+    provided_unit_cost = parameters.get("unit_cost")
+    if provided_unit_cost is not None and str(provided_unit_cost).strip() != "":
+        obj.addProperty("App::PropertyFloat", "UnitCost", "BOM")
+        obj.UnitCost = float(provided_unit_cost)
     obj.addProperty("App::PropertyString", "Geometry", "BOM")
     obj.Geometry = (
         f"base={length}x{depth}x{thickness} mm; vertical={length}x{thickness}x{height} mm; "
