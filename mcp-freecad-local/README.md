@@ -24,13 +24,13 @@ La primera prueba funcional prevista es:
 1. Descarga o clona este repositorio dentro de:
 
    ```text
-   ChatGPT\\MCP\\FreeCAD
+   ChatGPT\\MCP\\mcp-freecad-local
    ```
 
    En la computadora de referencia:
 
    ```text
-   C:\\Users\\HP SPECTRE\\OneDrive\\Documentos\\ChatGPT\\MCP\\FreeCAD
+   C:\\Users\\HP SPECTRE\\OneDrive\\Documentos\\ChatGPT\\MCP\\mcp-freecad-local
    ```
 
 2. Abre PowerShell en esa carpeta.
@@ -60,7 +60,7 @@ La guia completa de aceptacion partiendo de GitHub esta en
 El MCP no mueve ni sobrescribe el original. Para cada proyecto usa:
 
 ```text
-FreeCAD\\projects\\Cliente\\Proyecto\\
+mcp-freecad-local\\projects\\Cliente\\Proyecto\\
 |-- source\\       # referencias originales; solo lectura por defecto
 |-- work\\         # copias de trabajo
 |-- outputs\\      # BOM, exportaciones y resultados

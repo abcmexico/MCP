@@ -8,14 +8,14 @@ Repositorio: <https://github.com/abcmexico/MCP>
 
 1. Abre el repositorio en GitHub.
 2. Pulsa **Code** y despues **Download ZIP**.
-3. Descomprime el archivo. Dentro de la carpeta extraida encontraras `FreeCAD`.
+3. Descomprime el archivo. Dentro de la carpeta extraida encontraras `mcp-freecad-local`.
 4. Copia esa carpeta a:
 
    ```text
-   C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\FreeCAD
+   C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-freecad-local
    ```
 
-5. Abre PowerShell en la carpeta `FreeCAD` copiada y ejecuta:
+5. Abre PowerShell en la carpeta `mcp-freecad-local` copiada y ejecuta:
 
    ```powershell
    Set-ExecutionPolicy -Scope Process Bypass
@@ -38,7 +38,7 @@ Si tienes Git instalado y la carpeta `ChatGPT\MCP` esta vacia o se puede usar co
 $chatgpt = Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'
 Set-Location $chatgpt
 git clone https://github.com/abcmexico/MCP.git MCP
-Set-Location (Join-Path $chatgpt 'MCP\FreeCAD')
+Set-Location (Join-Path $chatgpt 'MCP\mcp-freecad-local')
 Set-ExecutionPolicy -Scope Process Bypass
 .\setup.ps1
 ```
@@ -47,7 +47,7 @@ Si `ChatGPT\MCP` ya contiene otros MCP, usa la opcion ZIP o clona primero a una 
 
 ## Lista de aceptacion
 
-- [ ] El repositorio visible es `abcmexico/MCP` y el paquete esta en `FreeCAD`.
+- [ ] El repositorio visible es `abcmexico/MCP` y el paquete esta en `mcp-freecad-local`.
 - [ ] `setup.ps1` detecta o guia la instalacion de Python.
 - [ ] `setup.ps1` detecta FreeCAD o guia su instalacion.
 - [ ] El instalador pregunta antes de actualizar FreeCAD.
@@ -66,3 +66,4 @@ En Codex Desktop solicita:
 > Crea un soporte en L con una placa base, una placa vertical y dos perforaciones; muestralo en FreeCAD y genera su BOM en Excel, CSV y Markdown para el cliente Demo y el proyecto Soporte-L.
 
 Si la respuesta indica que falta una dependencia, copia el mensaje completo y ejecuta `setup.ps1 -CheckOnly` antes de continuar.
+

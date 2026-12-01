@@ -1,0 +1,9 @@
+# Copia este bloque a la configuraciÃ³n de MCP de Codex Desktop.
+# setup.ps1 crea una copia de seguridad antes de modificar cualquier archivo,
+# pero en esta primera versiÃ³n se entrega el bloque para pegarlo manualmente.
+
+[mcp_servers.freecad]
+command = "C:\\Users\\TU_USUARIO\\OneDrive\\Documentos\\ChatGPT\\MCP\\mcp-freecad-local\\.venv\\Scripts\\python.exe"
+args = ["-m", "freecad_mcp.server"]
+
+
