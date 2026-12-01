@@ -10,14 +10,42 @@ Repositorio: <https://github.com/abcmexico/MCP>
 2. Pulsa **Code** y despues **Download ZIP**.
 3. Descomprime el ZIP.
 4. Busca la carpeta `mcp-freecad-local`.
-5. Copiala completa a:
+5. Abre la carpeta `mcp-freecad-local` que descomprimiste.
+6. Haz clic en la barra de direcciones, escribe `powershell` y presiona **Enter**.
+7. Copia y pega este bloque completo. El bloque crea la ruta final, copia el paquete y deja PowerShell en la carpeta correcta:
 
-   ```text
-   C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-freecad-local
+   ```powershell
+   $origen = (Get-Location).Path
+   if (-not (Test-Path -LiteralPath (Join-Path $origen 'setup.ps1'))) {
+     throw 'Abre PowerShell dentro de la carpeta mcp-freecad-local descargada de GitHub.'
+   }
+
+   $opciones = @(
+     (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+     (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+     (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+   )
+   $chatgpt = $opciones | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+   if (-not $chatgpt) {
+     $chatgpt = $opciones[0]
+     New-Item -ItemType Directory -Path $chatgpt -Force | Out-Null
+   }
+
+   $destino = Join-Path $chatgpt 'MCP\mcp-freecad-local'
+   if (Test-Path -LiteralPath $destino) {
+     throw "Ya existe $destino. Renombrala antes de continuar para no mezclar instalaciones."
+   }
+
+   New-Item -ItemType Directory -Path $destino -Force | Out-Null
+   Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
+   Set-Location -LiteralPath $destino
+   Write-Host 'Carpeta de instalacion:' -ForegroundColor Green
+   Write-Host (Get-Location).Path -ForegroundColor Green
+   Write-Host 'setup.ps1 encontrado:' (Test-Path -LiteralPath '.\setup.ps1') -ForegroundColor Green
    ```
 
-6. Abre esa carpeta en el Explorador de archivos.
-7. Haz clic en la barra de direcciones, escribe `powershell` y presiona **Enter**.
+   La ruta mostrada debe terminar en `ChatGPT\MCP\mcp-freecad-local` y `setup.ps1 encontrado` debe indicar `True`.
+
 8. Ejecuta:
 
    ```powershell
