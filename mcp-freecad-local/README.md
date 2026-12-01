@@ -163,6 +163,8 @@ Abre PowerShell y copia este bloque. Crea una carpeta temporal con fecha en Desc
 
 ### 3. Respalda y reemplaza la carpeta final
 
+Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventanas de Explorador que apunten a la carpeta del MCP estan cerradas. El bloque se detendra ante cualquier error para evitar mezclar versiones.
+
     $opciones = @(
       (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP'),
       (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT\MCP'),
@@ -173,7 +175,9 @@ Abre PowerShell y copia este bloque. Crea una carpeta temporal con fecha en Desc
     $destino = Join-Path $chatgptMcp 'mcp-freecad-local'
     if (-not (Test-Path -LiteralPath $destino)) { throw "No se encontro la instalacion: $destino" }
     $respaldo = "{0}-backup-{1}" -f $destino, $marca
+    $ErrorActionPreference = 'Stop'
     Move-Item -LiteralPath $destino -Destination $respaldo
+    if (-not (Test-Path -LiteralPath $respaldo)) { throw "No se pudo crear el respaldo: $respaldo" }
     New-Item -ItemType Directory -Path $destino -Force | Out-Null
     Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
     Set-Location -LiteralPath $destino
@@ -189,6 +193,8 @@ Abre PowerShell y copia este bloque. Crea una carpeta temporal con fecha en Desc
 El archivo `config.toml` de Codex normalmente no necesita cambios porque la ruta final permanece igual. Si el instalador genera un bloque nuevo, verifica que no exista ya otro bloque `[mcp_servers.freecad]` antes de pegarlo.
 
 Si la verificacion muestra `dependencias OK`, `Complemento FreeCAD: instalado` y `Configuracion del puente: encontrada`, reinicia Codex Desktop y realiza nuevamente la prueba funcional.
+
+Si `Move-Item` informa que la carpeta esta siendo usada por otro proceso, detente. No ejecutes las lineas siguientes: cierra Codex Desktop, FreeCAD y el Explorador de archivos, cambia PowerShell fuera de `mcp-freecad-local` y vuelve a ejecutar el bloque 3.
 
 ## Instalacion alternativa mediante ZIP
 
