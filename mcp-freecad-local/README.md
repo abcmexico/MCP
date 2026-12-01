@@ -2,8 +2,6 @@
 
 Este paquete conecta Codex Desktop con FreeCAD en Windows 10 u 11. Incluye el instalador, el servidor MCP, el complemento de FreeCAD, la generacion de BOM y la documentacion.
 
-Las reglas reutilizables de robustez para este y otros MCP estan en el [estandar transversal](../ESTANDAR-ROBUSTEZ-MCP.md).
-
 ## Carpeta final
 
 Cada MCP debe tener su propia subcarpeta dentro de ChatGPT\MCP. Este MCP debe quedar en:
