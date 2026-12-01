@@ -140,6 +140,56 @@ En una conversacion nueva de Codex solicita:
 
 La primera operacion de escritura debe pedir confirmacion y conservar el archivo original.
 
+## Actualizar a la ultima revision desde GitHub
+
+Usa este procedimiento cuando se publique una nueva version del MCP. Conserva la misma carpeta final y crea un respaldo antes de reemplazarla.
+
+### 1. Cierra Codex Desktop y FreeCAD
+
+Cierra ambas aplicaciones para que el complemento de FreeCAD no quede bloqueado.
+
+### 2. Descarga una copia nueva desde GitHub
+
+Abre PowerShell y copia este bloque. Crea una carpeta temporal con fecha en Descargas para no mezclarla con la instalacion anterior:
+
+    $descargas = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+    if ([string]::IsNullOrWhiteSpace($descargas)) { $descargas = Join-Path $env:USERPROFILE 'Downloads' }
+    $marca = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $fuente = Join-Path $descargas ("mcp-freecad-local-update-{0}" -f $marca)
+    New-Item -ItemType Directory -Path $fuente -Force | Out-Null
+    Set-Location -LiteralPath $fuente
+    git clone https://github.com/abcmexico/MCP.git
+    $origen = Join-Path $fuente 'MCP\mcp-freecad-local'
+
+### 3. Respalda y reemplaza la carpeta final
+
+    $opciones = @(
+      (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP'),
+      (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT\MCP'),
+      (Join-Path $env:USERPROFILE 'Documents\ChatGPT\MCP')
+    )
+    $chatgptMcp = $opciones | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $chatgptMcp) { throw 'No se encontro la carpeta ChatGPT\MCP. Usa primero la instalacion inicial.' }
+    $destino = Join-Path $chatgptMcp 'mcp-freecad-local'
+    if (-not (Test-Path -LiteralPath $destino)) { throw "No se encontro la instalacion: $destino" }
+    $respaldo = "{0}-backup-{1}" -f $destino, $marca
+    Move-Item -LiteralPath $destino -Destination $respaldo
+    New-Item -ItemType Directory -Path $destino -Force | Out-Null
+    Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
+    Set-Location -LiteralPath $destino
+    Write-Host "Respaldo creado en: $respaldo" -ForegroundColor Yellow
+    Write-Host "Carpeta actualizada: $((Get-Location).Path)" -ForegroundColor Green
+
+### 4. Reinstala dependencias y valida
+
+    Set-ExecutionPolicy -Scope Process Bypass
+    .\setup.ps1
+    .\setup.ps1 -CheckOnly
+
+El archivo `config.toml` de Codex normalmente no necesita cambios porque la ruta final permanece igual. Si el instalador genera un bloque nuevo, verifica que no exista ya otro bloque `[mcp_servers.freecad]` antes de pegarlo.
+
+Si la verificacion muestra `dependencias OK`, `Complemento FreeCAD: instalado` y `Configuracion del puente: encontrada`, reinicia Codex Desktop y realiza nuevamente la prueba funcional.
+
 ## Instalacion alternativa mediante ZIP
 
 Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descomprime el archivo y abre PowerShell dentro de la carpeta mcp-freecad-local. Ejecuta el bloque de copia del paso 3 usando esa carpeta como origen.
@@ -159,6 +209,5 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 Las consultas son de solo lectura por defecto. Las escrituras requieren confirmacion y el destino predeterminado es una copia de trabajo. El MCP no ejecuta Python arbitrario enviado por el modelo.
 
 El codigo se publica bajo MIT. Lee tambien DISCLAIMER.md.
-
 
 

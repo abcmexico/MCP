@@ -115,6 +115,50 @@ En una conversacion nueva de Codex solicita:
 
     Comprueba primero la instalacion de FreeCAD. Crea un soporte en L con una placa base, una placa vertical y dos perforaciones. Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muestralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
 
+## Actualizar a la ultima revision desde GitHub
+
+Usa este procedimiento para validar una nueva revision del MCP. Cierra Codex Desktop y FreeCAD antes de empezar. La carpeta anterior se mueve a un respaldo; no se elimina.
+
+### 1. Clona la nueva revision
+
+Abre PowerShell y copia este bloque:
+
+    $descargas = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+    if ([string]::IsNullOrWhiteSpace($descargas)) { $descargas = Join-Path $env:USERPROFILE 'Downloads' }
+    $marca = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $fuente = Join-Path $descargas ("mcp-freecad-local-update-{0}" -f $marca)
+    New-Item -ItemType Directory -Path $fuente -Force | Out-Null
+    Set-Location -LiteralPath $fuente
+    git clone https://github.com/abcmexico/MCP.git
+    $origen = Join-Path $fuente 'MCP\mcp-freecad-local'
+
+### 2. Respalda y reemplaza la instalacion
+
+    $opciones = @(
+      (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP'),
+      (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT\MCP'),
+      (Join-Path $env:USERPROFILE 'Documents\ChatGPT\MCP')
+    )
+    $chatgptMcp = $opciones | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $chatgptMcp) { throw 'No se encontro la carpeta ChatGPT\MCP. Usa primero la instalacion inicial.' }
+    $destino = Join-Path $chatgptMcp 'mcp-freecad-local'
+    if (-not (Test-Path -LiteralPath $destino)) { throw "No se encontro la instalacion: $destino" }
+    $respaldo = "{0}-backup-{1}" -f $destino, $marca
+    Move-Item -LiteralPath $destino -Destination $respaldo
+    New-Item -ItemType Directory -Path $destino -Force | Out-Null
+    Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
+    Set-Location -LiteralPath $destino
+    Write-Host "Respaldo creado en: $respaldo" -ForegroundColor Yellow
+    Write-Host "Carpeta actualizada: $((Get-Location).Path)" -ForegroundColor Green
+
+### 3. Ejecuta el instalador y verifica
+
+    Set-ExecutionPolicy -Scope Process Bypass
+    .\setup.ps1
+    .\setup.ps1 -CheckOnly
+
+La ruta final conserva el mismo nombre, por lo que normalmente no necesitas cambiar `config.toml`. Si aparece un bloque nuevo, no dupliques `[mcp_servers.freecad]`. Reinicia Codex Desktop y repite la prueba funcional del soporte en L.
+
 ## Lista de aceptacion funcional
 
 - [ ] El repositorio utilizado es abcmexico/MCP.
@@ -137,6 +181,5 @@ En una conversacion nueva de Codex solicita:
 - Faltan dependencias: ejecuta setup.ps1 con Internet disponible y repite -CheckOnly.
 - Codex no muestra el servidor: revisa %USERPROFILE%\.codex\config.toml, evita duplicar el bloque y reinicia Codex.
 - La carpeta final ya existe: renombrala como mcp-freecad-local-backup; no mezcles carpetas.
-
 
 
