@@ -52,6 +52,9 @@ La primera prueba funcional prevista es:
 
 5. Pega el bloque mostrado en la configuracion MCP de Codex Desktop y reinicia Codex Desktop y FreeCAD.
 
+La guia completa de aceptacion partiendo de GitHub esta en
+[docs/instalacion-desde-github.md](docs/instalacion-desde-github.md).
+
 ## Carpetas por cliente y proyecto
 
 El MCP no mueve ni sobrescribe el original. Para cada proyecto usa:
