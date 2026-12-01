@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Literal
 
@@ -9,7 +11,7 @@ from pydantic import Field
 
 from .client import FreeCADClient
 from .bom_exports import export_bom
-from .config import FREECAD_DOWNLOAD_PAGE, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
+from .config import FREECAD_DOWNLOAD_PAGE, PACKAGE_ROOT, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
 from .projects import backup_file, ensure_project, prepare_working_copy
 
 
@@ -103,6 +105,60 @@ def freecad_health_check() -> str:
             "selected": selected.as_dict() if selected else None,
             "runtime_dir": str(Path(__file__).resolve().parents[1] / "runtime"),
             "message": "FreeCAD encontrado" if selected else "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta.",
+        }
+    )
+
+
+@mcp.tool(
+    name="freecad_update_from_github",
+    description=(
+        "Prepara una actualizacion segura del MCP desde https://github.com/abcmexico/MCP. "
+        "Requiere confirm=true. Descarga la nueva revision en un proceso independiente, "
+        "crea un respaldo, actualiza los archivos en sitio y ejecuta setup.ps1 y -CheckOnly. Codex Desktop puede permanecer abierto; "
+        "debe reiniciarse al finalizar."
+    ),
+)
+def freecad_update_from_github(
+    repository_url: str = Field(default="https://github.com/abcmexico/MCP", description="URL oficial del repositorio MCP"),
+    confirm: bool = Field(default=False, description="Debe ser true despues de confirmar la actualizacion"),
+) -> str:
+    normalized = repository_url.rstrip("/")
+    if normalized.endswith(".git"):
+        normalized = normalized[:-4]
+    if normalized != "https://github.com/abcmexico/MCP":
+        raise ValueError("Por seguridad solo se acepta https://github.com/abcmexico/MCP")
+    if not confirm:
+        return _json(
+            {
+                "requires_confirmation": True,
+                "message": "Se descargara la ultima revision del MCP, se conservara un respaldo y se ejecutara setup.ps1. Codex Desktop puede permanecer abierto, pero debera reiniciarse al finalizar para cargar la nueva revision.",
+                "repository_url": repository_url,
+                "next_step": "Confirma explicitamente y vuelve a llamar con confirm=true.",
+            }
+        )
+    updater = PACKAGE_ROOT / "actualizar.ps1"
+    if not updater.exists():
+        raise FileNotFoundError(f"No se encontro el actualizador: {updater}")
+    command = [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(updater),
+        "-RepositoryUrl",
+        repository_url,
+        "-TargetRoot",
+        str(PACKAGE_ROOT),
+    ]
+    creation_flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(command, cwd=str(PACKAGE_ROOT), creationflags=creation_flags)
+    return _json(
+        {
+            "started": True,
+            "repository_url": repository_url,
+            "message": "Actualizador independiente iniciado. No es necesario cerrar Codex Desktop; creara el respaldo, actualizara los archivos en sitio, ejecutara setup.ps1 y verificara la instalacion. Reinicia Codex Desktop cuando el actualizador termine.",
+            "target_root": str(PACKAGE_ROOT),
         }
     )
 

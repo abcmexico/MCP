@@ -144,9 +144,9 @@ La primera operacion de escritura debe pedir confirmacion y conservar el archivo
 
 Usa este procedimiento cuando se publique una nueva version del MCP. Conserva la misma carpeta final y crea un respaldo antes de reemplazarla.
 
-### 1. Cierra Codex Desktop y FreeCAD
+### 1. Mantén Codex Desktop abierto si lo deseas
 
-Cierra ambas aplicaciones para que el complemento de FreeCAD no quede bloqueado.
+El actualizador trabaja en un proceso independiente y actualiza los archivos en la misma ubicacion. Codex Desktop puede permanecer abierto durante la descarga y la copia. Al terminar, reinicia Codex Desktop para que cargue la nueva revision. Si FreeCAD esta abierto, reinicialo antes de usar el complemento actualizado.
 
 ### 2. Descarga una copia nueva desde GitHub
 
@@ -163,7 +163,7 @@ Abre PowerShell y copia este bloque. Crea una carpeta temporal con fecha en Desc
 
 ### 3. Respalda y actualiza la carpeta final
 
-Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventanas de Explorador que apunten a la carpeta del MCP estan cerradas. El bloque hace una copia de respaldo y actualiza la carpeta en la misma ubicacion; no intenta moverla.
+El bloque hace una copia de respaldo y actualiza los archivos en la misma ubicacion; no intenta mover la carpeta. Codex Desktop puede permanecer abierto, pero debes reiniciarlo al terminar para que cargue la nueva revision. Si FreeCAD esta abierto, reinicialo antes de usar el complemento actualizado.
 
     $opciones = @(
       (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP'),
@@ -193,7 +193,15 @@ El archivo `config.toml` de Codex normalmente no necesita cambios porque la ruta
 
 Si la verificacion muestra `dependencias OK`, `Complemento FreeCAD: instalado` y `Configuracion del puente: encontrada`, reinicia Codex Desktop y realiza nuevamente la prueba funcional.
 
-Si `Copy-Item` informa que la carpeta esta siendo usada por otro proceso, detente. No ejecutes las lineas siguientes: cierra Codex Desktop, FreeCAD y el Explorador de archivos, cambia PowerShell fuera de `mcp-freecad-local` y vuelve a ejecutar el bloque 3.
+Si `Copy-Item` informa que un archivo esta siendo usado por otro proceso, detente. No muevas ni elimines la carpeta final. Identifica la aplicacion que mantiene el archivo abierto, cierrala solo si es necesario y vuelve a ejecutar el bloque desde una ventana de PowerShell ubicada fuera de `mcp-freecad-local`.
+
+### Actualizacion solicitada desde Codex mediante una URL
+
+Tambien puedes pedir a Codex:
+
+    Actualiza este MCP desde https://github.com/abcmexico/MCP. Pide confirmacion antes de iniciar y avisame cuando deba reiniciar Codex.
+
+El MCP descarga la revision en una carpeta temporal, inicia un actualizador independiente, crea el respaldo, actualiza los archivos en sitio y ejecuta `setup.ps1` y `-CheckOnly`. Codex puede permanecer abierto durante ese proceso. Cuando el actualizador indique que termino, reinicia Codex Desktop.
 
 ## Instalacion alternativa mediante ZIP
 
