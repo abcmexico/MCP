@@ -4,6 +4,7 @@ param()
 $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $VenvPython = Join-Path $Root ".venv\Scripts\python.exe"
+$healthy = $true
 
 function Find-FreeCAD {
     $found = @()
@@ -51,7 +52,7 @@ function Find-FreeCAD {
 function Get-LatestStableFreeCAD {
     try {
         $page = Invoke-WebRequest -Uri "https://www.freecad.org/downloads.php?lang=es" -UseBasicParsing -TimeoutSec 20
-        $match = [regex]::Match($page.Content, '(?:Versión estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
+        $match = [regex]::Match($page.Content, '(?:VersiÃ³n estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
         if ($match.Success) { return $match.Groups[1].Value }
     } catch {
         return $null
@@ -59,7 +60,7 @@ function Get-LatestStableFreeCAD {
     return $null
 }
 
-Write-Host "Diagnóstico MCP local para FreeCAD" -ForegroundColor Cyan
+Write-Host "DiagnÃ³stico MCP local para FreeCAD" -ForegroundColor Cyan
 Write-Host "Ruta del proyecto: $Root"
 
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
@@ -72,14 +73,15 @@ if ($python) {
     $pythonVersion = & $python.Source --version 2>&1
     Write-Host "Python: $pythonVersion [$($python.Source)]"
 } else {
-    Write-Warning "Python no se encontró en PATH"
+    Write-Warning "Python no se encontrÃ³ en PATH"
+    $healthy = $false
 }
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {
     Write-Host "Node.js: $(& $node.Source --version) [$($node.Source)]"
 } else {
-    Write-Host "Node.js: no requerido por esta implementación" -ForegroundColor DarkGray
+    Write-Host "Node.js: no requerido por esta implementaciÃ³n" -ForegroundColor DarkGray
 }
 
 $installations = @(Find-FreeCAD)
@@ -89,34 +91,37 @@ if ($installations.Count -gt 0) {
         Write-Host "FreeCADCmd: $($item.Cmd)" -ForegroundColor Green
     }
     $latest = Get-LatestStableFreeCAD
-    if ($latest) { Write-Host "Última estable oficial detectada: $latest" }
+    if ($latest) { Write-Host "Ãšltima estable oficial detectada: $latest" }
 } else {
-    Write-Warning "No se encontró FreeCAD en el registro ni en rutas habituales"
+    Write-Warning "No se encontrÃ³ FreeCAD en el registro ni en rutas habituales"
+    $healthy = $false
 }
 
 if (Test-Path $VenvPython) {
     Write-Host "Entorno virtual: encontrado" -ForegroundColor Green
     $importResult = & $VenvPython -c "import mcp, openpyxl; print('dependencias OK')" 2>&1
     if ($LASTEXITCODE -eq 0) { Write-Host "Dependencias Python: $importResult" -ForegroundColor Green }
-    else { Write-Warning "Dependencias Python incompletas: $importResult" }
+    else { Write-Warning "Dependencias Python incompletas: $importResult"; $healthy = $false }
 } else {
     Write-Warning "Entorno virtual no encontrado: ejecuta .\setup.ps1"
+    $healthy = $false
 }
 
 $addon = Join-Path $env:APPDATA "FreeCAD\Mod\ABCMexicoFreeCADMCP"
 if (Test-Path (Join-Path $addon "InitGui.py")) { Write-Host "Complemento FreeCAD: instalado" -ForegroundColor Green }
-else { Write-Warning "Complemento FreeCAD: no instalado" }
+else { Write-Warning "Complemento FreeCAD: no instalado"; $healthy = $false }
 
 $freecadConfig = Join-Path $env:APPDATA "FreeCAD\ABCMexicoFreeCADMCP\config.json"
-if (Test-Path $freecadConfig) { Write-Host "Configuración del puente: encontrada" -ForegroundColor Green }
-else { Write-Warning "Configuración del puente: no encontrada" }
+if (Test-Path $freecadConfig) { Write-Host "ConfiguraciÃ³n del puente: encontrada" -ForegroundColor Green }
+else { Write-Warning "ConfiguraciÃ³n del puente: no encontrada"; $healthy = $false }
 
 $codexConfig = Join-Path $env:USERPROFILE ".codex\config.toml"
-if (Test-Path $codexConfig) { Write-Host "Configuración de Codex: encontrada; el bloque debe pegarse manualmente" }
-else { Write-Warning "No se encontró configuración existente de Codex; créala al pegar el bloque" }
+if (Test-Path $codexConfig) { Write-Host "ConfiguraciÃ³n de Codex: encontrada; el bloque debe pegarse manualmente" }
+else { Write-Warning "No se encontrÃ³ configuraciÃ³n existente de Codex; crÃ©ala al pegar el bloque" }
 
-if ((Test-Path $VenvPython) -and ($installations.Count -gt 0)) {
+if ($healthy) {
     exit 0
 }
 exit 1
+
 
