@@ -18,7 +18,7 @@ def _config_dir() -> Path:
     try:
         import FreeCAD as App
 
-    return Path(App.getUserAppDataDir()) / "ABCMexicoFreeCADMCP"
+        return Path(App.getUserAppDataDir()) / "ABCMexicoFreeCADMCP"
     except Exception:
         return Path(os.environ.get("APPDATA", ".")) / "FreeCAD" / "ABCMexicoFreeCADMCP"
 

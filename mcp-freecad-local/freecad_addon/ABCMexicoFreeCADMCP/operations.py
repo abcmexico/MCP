@@ -124,6 +124,74 @@ def boolean_operation(parameters: dict[str, Any]) -> dict[str, Any]:
     return {"result": _shape_info(result), "document": getattr(doc, "FileName", "")}
 
 
+def create_l_bracket(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Create a validated L-bracket with two through-holes as one final feature."""
+    import FreeCAD as App
+    import Part
+
+    length = float(parameters["base_length_mm"])
+    depth = float(parameters["base_depth_mm"])
+    thickness = float(parameters["plate_thickness_mm"])
+    height = float(parameters["vertical_height_mm"])
+    hole_diameter = float(parameters["hole_diameter_mm"])
+    hole_spacing = float(parameters["hole_spacing_mm"])
+    hole_y = float(parameters.get("hole_y_mm", depth * 0.65))
+    if length <= hole_spacing + hole_diameter:
+        raise ValueError("base_length_mm debe dejar espacio para las dos perforaciones")
+    if not (hole_diameter / 2 < hole_y < depth - hole_diameter / 2):
+        raise ValueError("hole_y_mm debe quedar dentro de la placa base")
+
+    doc = _open_document(parameters.get("source_path"))
+    base = Part.makeBox(length, depth, thickness)
+    vertical = Part.makeBox(length, thickness, height, App.Vector(0, 0, thickness))
+    shape = base.fuse(vertical)
+    x_positions = ((length - hole_spacing) / 2, (length + hole_spacing) / 2)
+    for x_position in x_positions:
+        cutter = Part.makeCylinder(
+            hole_diameter / 2,
+            thickness + 2,
+            App.Vector(x_position, hole_y, -1),
+        )
+        shape = shape.cut(cutter)
+
+    name = _safe_name(parameters.get("name", "SoporteL"))
+    obj = doc.addObject("Part::Feature", name)
+    obj.Label = parameters.get("label") or "Soporte en L"
+    obj.Shape = shape
+    obj.addProperty("App::PropertyString", "PartNumber", "BOM")
+    obj.PartNumber = parameters.get("part_number") or "Soporte-L"
+    obj.addProperty("App::PropertyString", "Description", "BOM")
+    obj.Description = "Soporte en L con dos perforaciones"
+    obj.addProperty("App::PropertyString", "Material", "BOM")
+    obj.Material = parameters.get("material") or ""
+    obj.addProperty("App::PropertyString", "Currency", "BOM")
+    obj.Currency = parameters.get("currency") or ""
+    obj.addProperty("App::PropertyFloat", "Quantity", "BOM")
+    obj.Quantity = 1
+    obj.addProperty("App::PropertyFloat", "UnitCost", "BOM")
+    obj.UnitCost = float(parameters.get("unit_cost", 0) or 0)
+    obj.addProperty("App::PropertyString", "Geometry", "BOM")
+    obj.Geometry = (
+        f"base={length}x{depth}x{thickness} mm; vertical={length}x{thickness}x{height} mm; "
+        f"holes=2 diametro={hole_diameter} mm spacing={hole_spacing} mm"
+    )
+    try:
+        obj.ViewObject.ShapeColor = (0.72, 0.72, 0.78)
+    except Exception:
+        pass
+    doc.recompute()
+    _save_if_requested(doc, parameters.get("save_path"))
+    return {
+        "created": _shape_info(obj),
+        "document": getattr(doc, "FileName", ""),
+        "holes": 2,
+        "base_length_mm": length,
+        "base_depth_mm": depth,
+        "plate_thickness_mm": thickness,
+        "vertical_height_mm": height,
+    }
+
+
 def measure_document(parameters: dict[str, Any]) -> dict[str, Any]:
     doc = _open_document(parameters.get("source_path"))
     requested = parameters.get("object_names") or [obj.Name for obj in doc.Objects]
@@ -165,6 +233,7 @@ DISPATCH = {
     "inspect_document": inspect_document,
     "create_box": create_box,
     "create_cylinder": create_cylinder,
+    "create_l_bracket": create_l_bracket,
     "boolean_operation": boolean_operation,
     "measure_document": measure_document,
     "generate_bom": generate_document_bom,

@@ -190,6 +190,60 @@ def freecad_create_cylinder(
 
 
 @mcp.tool(
+    name="freecad_create_l_bracket",
+    description=(
+        "Crea un soporte en L validado con placa base, placa vertical y dos perforaciones. "
+        "Usa milimetros, requiere confirm=true y crea un documento nuevo o una copia de trabajo."
+    ),
+)
+def freecad_create_l_bracket(
+    base_length_mm: float = Field(default=80, gt=0, description="Largo de la placa base y vertical en milimetros"),
+    base_depth_mm: float = Field(default=50, gt=0, description="Fondo de la placa base en milimetros"),
+    plate_thickness_mm: float = Field(default=5, gt=0, description="Espesor de ambas placas en milimetros"),
+    vertical_height_mm: float = Field(default=50, gt=0, description="Altura de la placa vertical en milimetros"),
+    hole_diameter_mm: float = Field(default=6, gt=0, description="Diametro de las dos perforaciones en milimetros"),
+    hole_spacing_mm: float = Field(default=40, gt=0, description="Distancia entre centros de las perforaciones en milimetros"),
+    hole_y_mm: float | None = Field(default=None, description="Posicion de las perforaciones desde el frente de la base"),
+    name: str = Field(default="SoporteL", description="Nombre tecnico del modelo"),
+    source_path: str | None = Field(default=None, description="Archivo FCStd de origen, si se trabaja sobre una copia"),
+    client: str | None = Field(default=None, description="Cliente para separar el proyecto"),
+    project: str | None = Field(default=None, description="Proyecto para separar el trabajo"),
+    target_mode: Literal["working_copy", "new_document", "original"] = Field(default="new_document", description="Destino del modelo"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecucion"),
+    confirm: bool = Field(default=False, description="Debe ser true despues de confirmar la operacion"),
+) -> str:
+    if not confirm:
+        return _confirmation(
+            "crear soporte en L",
+            target_mode,
+            {"base_length_mm": base_length_mm, "base_depth_mm": base_depth_mm, "vertical_height_mm": vertical_height_mm, "holes": 2},
+        ) or ""
+    target, details = _target_parameters(
+        source_path=source_path,
+        client=client,
+        project=project,
+        target_mode=target_mode,
+        confirm=confirm,
+        default_name=name,
+    )
+    target.update(
+        {
+            "base_length_mm": base_length_mm,
+            "base_depth_mm": base_depth_mm,
+            "plate_thickness_mm": plate_thickness_mm,
+            "vertical_height_mm": vertical_height_mm,
+            "hole_diameter_mm": hole_diameter_mm,
+            "hole_spacing_mm": hole_spacing_mm,
+            "name": name,
+        }
+    )
+    if hole_y_mm is not None:
+        target["hole_y_mm"] = hole_y_mm
+    result = _client(execution_mode).execute("create_l_bracket", target)
+    return _json({"operation": "create_l_bracket", "target": details, "result": result})
+
+
+@mcp.tool(
     name="freecad_boolean_operation",
     description=(
         "Aplica una operación booleana validada entre dos objetos existentes: cut, fuse o common. "
