@@ -174,6 +174,14 @@ if (Test-Path $codexConfig) {
 }
 
 $escapedPython = $VenvPython.Replace('\','\\')
+$codexSnippetPath = Join-Path $Root "codex-mcp-freecad.toml"
+$codexSnippet = @"
+[mcp_servers.freecad]
+command = "$escapedPython"
+args = ["-m", "freecad_mcp.server"]
+"@
+Set-Content -LiteralPath $codexSnippetPath -Value $codexSnippet -Encoding UTF8
+Write-Host "Archivo de configuracion para Codex creado en: $codexSnippetPath"
 Write-Host "`nInstalacion local completada. Pega este bloque en la configuracion MCP de Codex Desktop:`n" -ForegroundColor Green
 Write-Host "[mcp_servers.freecad]"
 Write-Host "command = `"$escapedPython`""
