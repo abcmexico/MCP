@@ -59,10 +59,10 @@ function Find-FreeCAD {
 function Get-LatestStableFreeCAD {
     try {
         $page = Invoke-WebRequest -Uri "https://www.freecad.org/downloads.php?lang=es" -UseBasicParsing -TimeoutSec 20
-        $match = [regex]::Match($page.Content, '(?:VersiÃ³n estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
+        $match = [regex]::Match($page.Content, '(?:Version estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
         if ($match.Success) { return $match.Groups[1].Value }
     } catch {
-        Write-Warning "No se pudo consultar la versiÃ³n oficial de FreeCAD: $($_.Exception.Message)"
+        Write-Warning "No se pudo consultar la version oficial de FreeCAD: $($_.Exception.Message)"
     }
     return $null
 }
@@ -84,13 +84,13 @@ function Ensure-Python {
         }
     }
     Write-Warning "Se requiere Python 3.11, 3.12 o 3.13."
-    $answer = Read-Host "Â¿Deseas instalar Python 3.12 con winget? (S/N)"
-    if ($answer -notmatch '^(s|si|sÃ­|y|yes)$') {
+    $answer = Read-Host "Deseas instalar Python 3.12 con winget? (S/N)"
+    if ($answer -notmatch '^(s|si|y|yes)$') {
         Start-Process "https://www.python.org/downloads/windows/"
         throw "Instala Python compatible y vuelve a ejecutar setup.ps1."
     }
     $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if (-not $winget) { throw "winget no estÃ¡ disponible. Usa la pÃ¡gina de Python que se abriÃ³." }
+    if (-not $winget) { throw "winget no esta disponible. Usa la pagina de Python que se abrio." }
     & $winget.Source install --id Python.Python.3.12 --exact --scope user --accept-source-agreements --accept-package-agreements
     if ($LASTEXITCODE -ne 0) { throw "winget no pudo instalar Python." }
     $python = Get-Command python -ErrorAction SilentlyContinue
@@ -104,11 +104,11 @@ function Invoke-Pip([string[]]$Arguments, [string]$Description) {
         & $VenvPython @Arguments
         if ($LASTEXITCODE -eq 0) { return }
         if ($attempt -lt 2) {
-            Write-Warning "La operaciÃ³n de Python no terminÃ³ correctamente; se reintentarÃ¡."
+            Write-Warning "La operacion de Python no termino correctamente; se reintentara."
             Start-Sleep -Seconds 3
         }
     }
-    throw ("No se pudo completar: {0}. Revisa la conexiÃ³n a Internet y vuelve a ejecutar setup.ps1." -f $Description)
+    throw ("No se pudo completar: {0}. Revisa la conexion a Internet y vuelve a ejecutar setup.ps1." -f $Description)
 }
 
 function Install-FreeCAD([string]$version) {
@@ -116,9 +116,9 @@ function Install-FreeCAD([string]$version) {
     $file = "FreeCAD_{0}-Windows-x86_64-py311-installer.exe" -f $version
     $url = "https://sourceforge.net/projects/free-cad/files/$version/$file/download"
     $destination = Join-Path $Downloads $file
-    Write-Host "Descargando FreeCAD $version desde SourceForge (distribuciÃ³n enlazada por el proyecto oficial)..."
+    Write-Host "Descargando FreeCAD $version desde SourceForge (distribucion enlazada por el proyecto oficial)..."
     Invoke-WebRequest -Uri $url -OutFile $destination -UseBasicParsing
-    Write-Host "Se abrirÃ¡ el instalador oficial de FreeCAD. Completa los pasos y vuelve aquÃ­."
+    Write-Host "Se abrira el instalador oficial de FreeCAD. Completa los pasos y vuelve aqui."
     Start-Process -FilePath $destination -Verb RunAs -Wait
 }
 
@@ -127,19 +127,19 @@ if ($CheckOnly) {
     exit $LASTEXITCODE
 }
 
-Write-Host "InstalaciÃ³n de FreeCAD MCP" -ForegroundColor Cyan
+Write-Host "Instalacion de FreeCAD MCP" -ForegroundColor Cyan
 $pythonPath = Ensure-Python
 $installations = @(Find-FreeCAD)
 $latest = Get-LatestStableFreeCAD
 if ($installations.Count -eq 0) {
     if (-not $latest) { $latest = "1.1.4" }
-    $answer = Read-Host "FreeCAD no fue encontrado. Â¿Deseas descargar e instalar FreeCAD $latest? (S/N)"
-    if ($answer -match '^(s|si|sÃ­|y|yes)$') { Install-FreeCAD $latest }
-    else { Start-Process "https://www.freecad.org/downloads.php?lang=es"; Write-Warning "FreeCAD quedÃ³ pendiente; el MCP no podrÃ¡ ejecutar operaciones CAD todavÃ­a." }
+    $answer = Read-Host "FreeCAD no fue encontrado. Deseas descargar e instalar FreeCAD $latest? (S/N)"
+    if ($answer -match '^(s|si|y|yes)$') { Install-FreeCAD $latest }
+    else { Start-Process "https://www.freecad.org/downloads.php?lang=es"; Write-Warning "FreeCAD quedo pendiente; el MCP no podra ejecutar operaciones CAD todavia." }
 } elseif ($latest -and $installations[0].Version -and (Compare-Version $installations[0].Version $latest) -lt 0) {
-    $answer = Read-Host "Hay una versiÃ³n estable mÃ¡s reciente ($latest). Â¿Deseas actualizar FreeCAD automÃ¡ticamente? (S/N)"
-    if ($answer -match '^(s|si|sÃ­|y|yes)$') { Install-FreeCAD $latest }
-    else { Write-Host "No se actualizÃ³ FreeCAD. Se conservarÃ¡ la versiÃ³n instalada." }
+    $answer = Read-Host "Hay una version estable mas reciente ($latest). Deseas actualizar FreeCAD automaticamente? (S/N)"
+    if ($answer -match '^(s|si|y|yes)$') { Install-FreeCAD $latest }
+    else { Write-Host "No se actualizo FreeCAD. Se conservara la version instalada." }
 }
 
 if (-not (Test-Path $VenvPython)) {
@@ -170,14 +170,14 @@ if (Test-Path $codexConfig) {
     Copy-Item $codexConfig ("$codexConfig.bak-freecad-" + (Get-Date -Format "yyyyMMdd-HHmmss")) -Force
     Write-Host "Copia de seguridad de Codex creada junto a config.toml."
 } else {
-    Write-Host "No existÃ­a config.toml de Codex; se generarÃ¡ cuando pegues el bloque."
+    Write-Host "No existia config.toml de Codex; se generara cuando pegues el bloque."
 }
 
 $escapedPython = $VenvPython.Replace('\','\\')
-Write-Host "`nInstalaciÃ³n local completada. Pega este bloque en la configuraciÃ³n MCP de Codex Desktop:`n" -ForegroundColor Green
+Write-Host "`nInstalacion local completada. Pega este bloque en la configuracion MCP de Codex Desktop:`n" -ForegroundColor Green
 Write-Host "[mcp_servers.freecad]"
 Write-Host "command = `"$escapedPython`""
 Write-Host 'args = ["-m", "freecad_mcp.server"]'
-Write-Host "`nDespuÃ©s reinicia Codex Desktop y FreeCAD. Para validar: .\setup.ps1 -CheckOnly`n"
+Write-Host "`nDespues reinicia Codex Desktop y FreeCAD. Para validar: .\setup.ps1 -CheckOnly`n"
 
 
