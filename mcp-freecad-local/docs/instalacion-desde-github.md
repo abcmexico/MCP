@@ -116,6 +116,7 @@ Lo importante es que aparezcan `encontrado`, `OK`, `instalado` y `encontrada` en
 
 En una conversacion nueva de Codex solicita:
 
+    Usa exclusivamente el servidor MCP llamado `freecad`, correspondiente al paquete local `mcp-freecad-local`. No uses otro MCP de FreeCAD.
     Comprueba primero la instalacion de FreeCAD. Crea un soporte en L con una placa base, una placa vertical y dos perforaciones. Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muestralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
 
 ## Actualizar a la ultima revision desde GitHub
