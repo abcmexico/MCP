@@ -62,7 +62,14 @@ Ahora ejecuta este bloque. Busca Documentos o Documents, crea ChatGPT\MCP\mcp-fr
     }
     $destino = Join-Path $chatgpt 'MCP\mcp-freecad-local'
     if (Test-Path -LiteralPath $destino) {
-      throw "Ya existe $destino. Renombrala como mcp-freecad-local-backup antes de continuar."
+      Write-Host "Ya existe $destino." -ForegroundColor Yellow
+      $respuesta = Read-Host "Escribe RESPALDAR para moverla a una copia de seguridad y continuar"
+      if ($respuesta -ne 'RESPALDAR') {
+        throw "No se modifico la carpeta existente. Vuelve a ejecutar este bloque cuando estes listo."
+      }
+      $respaldo = "{0}-backup-{1}" -f $destino, (Get-Date -Format 'yyyyMMdd-HHmmss')
+      Move-Item -LiteralPath $destino -Destination $respaldo
+      Write-Host "Copia de seguridad creada en: $respaldo" -ForegroundColor Yellow
     }
     New-Item -ItemType Directory -Path $destino -Force | Out-Null
     Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
@@ -71,6 +78,8 @@ Ahora ejecuta este bloque. Busca Documentos o Documents, crea ChatGPT\MCP\mcp-fr
     Write-Host "setup.ps1 encontrado: $((Test-Path -LiteralPath '.\setup.ps1'))" -ForegroundColor Green
 
 La ultima linea debe mostrar True y la ruta debe terminar en ChatGPT\MCP\mcp-freecad-local.
+
+Si no escribes RESPALDAR o aparece un error, detente y no ejecutes las siguientes lineas por separado. La carpeta existente no se modificara.
 
 ### 4. Comprueba los requisitos
 
@@ -133,4 +142,5 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 Las consultas son de solo lectura por defecto. Las escrituras requieren confirmacion y el destino predeterminado es una copia de trabajo. El MCP no ejecuta Python arbitrario enviado por el modelo.
 
 El codigo se publica bajo MIT. Lee tambien DISCLAIMER.md.
+
 
