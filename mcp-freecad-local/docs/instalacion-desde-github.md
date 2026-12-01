@@ -132,9 +132,9 @@ Abre PowerShell y copia este bloque:
     git clone https://github.com/abcmexico/MCP.git
     $origen = Join-Path $fuente 'MCP\mcp-freecad-local'
 
-### 2. Respalda y reemplaza la instalacion
+### 2. Respalda y actualiza la instalacion
 
-Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventanas de Explorador que apunten a la carpeta del MCP estan cerradas. El bloque se detendra ante cualquier error para evitar mezclar versiones.
+Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventanas de Explorador que apunten a la carpeta del MCP estan cerradas. El bloque hace una copia de respaldo y actualiza la carpeta en la misma ubicacion; no intenta moverla.
 
     $opciones = @(
       (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP'),
@@ -147,9 +147,8 @@ Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventana
     if (-not (Test-Path -LiteralPath $destino)) { throw "No se encontro la instalacion: $destino" }
     $respaldo = "{0}-backup-{1}" -f $destino, $marca
     $ErrorActionPreference = 'Stop'
-    Move-Item -LiteralPath $destino -Destination $respaldo
+    Copy-Item -LiteralPath $destino -Destination $respaldo -Recurse -Force
     if (-not (Test-Path -LiteralPath $respaldo)) { throw "No se pudo crear el respaldo: $respaldo" }
-    New-Item -ItemType Directory -Path $destino -Force | Out-Null
     Copy-Item -Path (Join-Path $origen '*') -Destination $destino -Recurse -Force
     Set-Location -LiteralPath $destino
     Write-Host "Respaldo creado en: $respaldo" -ForegroundColor Yellow
@@ -163,7 +162,7 @@ Antes de ejecutar este bloque, confirma que Codex Desktop, FreeCAD y las ventana
 
 La ruta final conserva el mismo nombre, por lo que normalmente no necesitas cambiar `config.toml`. Si aparece un bloque nuevo, no dupliques `[mcp_servers.freecad]`. Reinicia Codex Desktop y repite la prueba funcional del soporte en L.
 
-Si `Move-Item` informa que la carpeta esta siendo usada por otro proceso, detente. No ejecutes las lineas siguientes: cierra Codex Desktop, FreeCAD y el Explorador de archivos, cambia PowerShell fuera de `mcp-freecad-local` y vuelve a ejecutar el bloque 2.
+Si `Copy-Item` informa que la carpeta esta siendo usada por otro proceso, detente. No ejecutes las lineas siguientes: cierra Codex Desktop, FreeCAD y el Explorador de archivos, cambia PowerShell fuera de `mcp-freecad-local` y vuelve a ejecutar el bloque 2.
 
 ## Lista de aceptacion funcional
 
