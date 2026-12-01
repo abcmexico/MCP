@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freecad-mcp"
+version = "0.1.0"
+description = "MCP local extensible para FreeCAD en Windows"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "abcmexico" }]
+dependencies = [
+  "mcp>=1.12,<2",
+  "openpyxl>=3.1,<4",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[project.scripts]
+freecad-mcp = "freecad_mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["freecad_mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+

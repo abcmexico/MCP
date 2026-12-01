@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Literal
+
+from mcp.server.fastmcp import FastMCP
+from pydantic import Field
+
+from .client import FreeCADClient
+from .bom_exports import export_bom
+from .config import FREECAD_DOWNLOAD_PAGE, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
+from .projects import backup_file, ensure_project, prepare_working_copy
+
+
+mcp = FastMCP(
+    "freecad-local",
+    instructions=(
+        "MCP local para FreeCAD en Windows. Usa primero freecad_health_check cuando "
+        "haya dudas sobre la instalación. Las operaciones de escritura requieren "
+        "confirm=true y trabajan sobre una copia por defecto. No ejecutes código Python arbitrario."
+    ),
+)
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2, default=str)
+
+
+def _client(mode: str) -> FreeCADClient:
+    if mode not in {"auto", "visible", "headless"}:
+        raise ValueError("execution_mode debe ser auto, visible o headless")
+    return FreeCADClient(mode)
+
+
+def _confirmation(action: str, target_mode: str, details: dict[str, object]) -> str | None:
+    if target_mode not in {"working_copy", "new_document", "original"}:
+        raise ValueError("target_mode debe ser working_copy, new_document u original")
+    return _json(
+        {
+            "requires_confirmation": True,
+            "message": f"La operación '{action}' modificará un modelo o generará un archivo.",
+            "target_mode": target_mode,
+            "details": details,
+            "next_step": "Confirma explícitamente y vuelve a llamar con confirm=true.",
+        }
+    )
+
+
+def _target_parameters(
+    *,
+    source_path: str | None,
+    client: str | None,
+    project: str | None,
+    target_mode: str,
+    confirm: bool,
+    default_name: str,
+) -> tuple[dict[str, object], dict[str, object]]:
+    details = {"source_path": source_path, "client": client, "project": project}
+    if target_mode == "original":
+        if not source_path:
+            raise ValueError("target_mode=original requiere source_path")
+        if not confirm:
+            raise PermissionError(_confirmation("escritura sobre el original", target_mode, details))
+        if not client or not project:
+            raise ValueError("Es necesario indicar client y project para crear el respaldo")
+        details["backup"] = backup_file(source_path, client, project)
+        return {"source_path": source_path}, details
+    if target_mode == "working_copy" and source_path:
+        if not client or not project:
+            raise ValueError("Es necesario indicar client y project para crear una copia de trabajo")
+        copy_info = prepare_working_copy(source_path, client, project)
+        details.update(copy_info)
+        return {"source_path": copy_info["working_copy"], "save_path": copy_info["working_copy"]}, details
+    if target_mode == "new_document":
+        if client and project:
+            directories = ensure_project(client, project)
+            save_path = directories["work"] / f"{default_name}.FCStd"
+            details["save_path"] = str(save_path)
+            return {"save_path": str(save_path)}, details
+        return {}, details
+    if not confirm:
+        raise PermissionError(_confirmation("modificación de una copia", target_mode, details))
+    return {"source_path": source_path} if source_path else {}, details
+
+
+@mcp.tool(
+    name="freecad_health_check",
+    description=(
+        "Comprueba FreeCAD, FreeCADCmd, versiones, carpetas del MCP y el puente local. "
+        "Úsala antes de diagnosticar una instalación o decidir entre modo visible y headless."
+    ),
+)
+def freecad_health_check() -> str:
+    installations = find_freecad_installations()
+    selected = find_freecad()
+    return _json(
+        {
+            "ok": bool(selected),
+            "reference_freecad_version": REFERENCE_FREECAD_VERSION,
+            "download_page": FREECAD_DOWNLOAD_PAGE,
+            "installations": [item.as_dict() for item in installations],
+            "selected": selected.as_dict() if selected else None,
+            "runtime_dir": str(Path(__file__).resolve().parents[1] / "runtime"),
+            "message": "FreeCAD encontrado" if selected else "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta.",
+        }
+    )
+
+
+@mcp.tool(
+    name="freecad_prepare_working_copy",
+    description=(
+        "Crea una copia de un archivo FCStd dentro del cliente y proyecto indicados. "
+        "No modifica el archivo original y devuelve las rutas para operaciones posteriores."
+    ),
+)
+def freecad_prepare_working_copy(
+    source_path: str = Field(description="Ruta completa al archivo .FCStd original"),
+    client: str = Field(description="Nombre del cliente para la carpeta del proyecto"),
+    project: str = Field(description="Nombre del proyecto"),
+) -> str:
+    return _json(prepare_working_copy(source_path, client, project))
+
+
+@mcp.tool(
+    name="freecad_inspect_document",
+    description=(
+        "Lee un documento FCStd y devuelve su árbol básico, tipos, propiedades y medidas. "
+        "Es de solo lectura y puede usar visible o headless."
+    ),
+)
+def freecad_inspect_document(
+    source_path: str | None = Field(default=None, description="Ruta al archivo .FCStd; omitir para el documento activo en modo visible"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+) -> str:
+    return _json(_client(execution_mode).execute("inspect_document", {"source_path": source_path}))
+
+
+@mcp.tool(
+    name="freecad_create_box",
+    description=(
+        "Crea una caja paramétrica en FreeCAD. Usa milímetros. Requiere confirm=true "
+        "para ejecutar y, si se proporciona source_path, trabaja sobre una copia por defecto."
+    ),
+)
+def freecad_create_box(
+    length_mm: float = Field(gt=0, description="Largo en milímetros"),
+    width_mm: float = Field(gt=0, description="Ancho en milímetros"),
+    height_mm: float = Field(gt=0, description="Alto en milímetros"),
+    name: str = Field(default="Caja", description="Nombre técnico del objeto"),
+    source_path: str | None = Field(default=None, description="Archivo FCStd de origen"),
+    client: str | None = Field(default=None, description="Cliente para la copia de trabajo"),
+    project: str | None = Field(default=None, description="Proyecto para la copia de trabajo"),
+    target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar la operación"),
+) -> str:
+    if not confirm:
+        return _confirmation("crear caja", target_mode, {"length_mm": length_mm, "width_mm": width_mm, "height_mm": height_mm}) or ""
+    target, details = _target_parameters(source_path=source_path, client=client, project=project, target_mode=target_mode, confirm=confirm, default_name=name)
+    target.update({"length_mm": length_mm, "width_mm": width_mm, "height_mm": height_mm, "name": name})
+    result = _client(execution_mode).execute("create_box", target)
+    return _json({"operation": "create_box", "target": details, "result": result})
+
+
+@mcp.tool(
+    name="freecad_create_cylinder",
+    description=(
+        "Crea un cilindro paramétrico en FreeCAD. Usa milímetros. Requiere confirm=true "
+        "para ejecutar y conserva el original mediante una copia por defecto."
+    ),
+)
+def freecad_create_cylinder(
+    radius_mm: float = Field(gt=0, description="Radio en milímetros"),
+    height_mm: float = Field(gt=0, description="Alto en milímetros"),
+    name: str = Field(default="Cilindro", description="Nombre técnico del objeto"),
+    source_path: str | None = Field(default=None, description="Archivo FCStd de origen"),
+    client: str | None = Field(default=None, description="Cliente"),
+    project: str | None = Field(default=None, description="Proyecto"),
+    target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
+) -> str:
+    if not confirm:
+        return _confirmation("crear cilindro", target_mode, {"radius_mm": radius_mm, "height_mm": height_mm}) or ""
+    target, details = _target_parameters(source_path=source_path, client=client, project=project, target_mode=target_mode, confirm=confirm, default_name=name)
+    target.update({"radius_mm": radius_mm, "height_mm": height_mm, "name": name})
+    result = _client(execution_mode).execute("create_cylinder", target)
+    return _json({"operation": "create_cylinder", "target": details, "result": result})
+
+
+@mcp.tool(
+    name="freecad_boolean_operation",
+    description=(
+        "Aplica una operación booleana validada entre dos objetos existentes: cut, fuse o common. "
+        "Requiere confirm=true y usa una copia de trabajo por defecto."
+    ),
+)
+def freecad_boolean_operation(
+    operation: Literal["cut", "fuse", "common"] = Field(description="Operación booleana"),
+    first_object: str = Field(description="Nombre técnico del primer objeto"),
+    second_object: str = Field(description="Nombre técnico del segundo objeto"),
+    name: str = Field(default="ResultadoBooleano", description="Nombre del resultado"),
+    source_path: str | None = Field(default=None, description="Archivo FCStd de origen"),
+    client: str | None = Field(default=None, description="Cliente"),
+    project: str | None = Field(default=None, description="Proyecto"),
+    target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
+) -> str:
+    if not confirm:
+        return _confirmation("operación booleana", target_mode, {"operation": operation, "first_object": first_object, "second_object": second_object}) or ""
+    target, details = _target_parameters(source_path=source_path, client=client, project=project, target_mode=target_mode, confirm=confirm, default_name=name)
+    target.update({"operation": operation, "first_object": first_object, "second_object": second_object, "name": name})
+    result = _client(execution_mode).execute("boolean_operation", target)
+    return _json({"operation": "boolean_operation", "target": details, "result": result})
+
+
+@mcp.tool(
+    name="freecad_measure_document",
+    description="Calcula volumen, área y dimensiones de objetos de un documento FreeCAD. Es de solo lectura.",
+)
+def freecad_measure_document(
+    source_path: str | None = Field(default=None, description="Ruta al FCStd o documento activo"),
+    object_names: list[str] | None = Field(default=None, description="Nombres técnicos; omitir para medir todos"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo"),
+) -> str:
+    return _json(_client(execution_mode).execute("measure_document", {"source_path": source_path, "object_names": object_names}))
+
+
+@mcp.tool(
+    name="freecad_generate_bom",
+    description=(
+        "Genera BOM jerárquico y plano desde un FCStd, con materiales, cantidades, peso, "
+        "volumen, densidad, costo unitario, moneda y costo total. Produce Excel, CSV y Markdown. "
+        "Es de solo lectura sobre el CAD original."
+    ),
+)
+def freecad_generate_bom(
+    source_path: str = Field(description="Ruta completa al archivo .FCStd"),
+    client: str = Field(description="Cliente para separar el proyecto"),
+    project: str = Field(description="Proyecto"),
+    formats: list[Literal["xlsx", "csv", "md"]] = Field(default=["xlsx", "csv", "md"], description="Formatos de salida"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo"),
+    catalog_path: str | None = Field(default=None, description="Catálogo CSV; si se omite usa el del proyecto"),
+) -> str:
+    directories = ensure_project(client, project)
+    if not catalog_path:
+        catalog_path = str(directories["catalogs"] / "materials.csv")
+    result = _client(execution_mode).execute(
+        "generate_bom",
+        {
+            "source_path": source_path,
+            "catalog_path": catalog_path,
+        },
+    )
+    result["files"] = export_bom(result, directories["outputs"], "BOM", formats)
+    return _json({"client": client, "project": project, "result": result})
+
+
+@mcp.tool(
+    name="freecad_export_document",
+    description=(
+        "Exporta un documento o copia a STEP, IGES, STL, OBJ o BREP. Requiere confirm=true "
+        "porque crea un archivo de salida. No modifica el FCStd original."
+    ),
+)
+def freecad_export_document(
+    source_path: str = Field(description="Ruta del FCStd"),
+    output_path: str = Field(description="Ruta de salida"),
+    format: Literal["stp", "step", "iges", "igs", "stl", "obj", "brep"] = Field(description="Formato"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
+) -> str:
+    if not confirm:
+        return _confirmation("exportar documento", "working_copy", {"source_path": source_path, "output_path": output_path, "format": format}) or ""
+    result = _client(execution_mode).execute("export_document", {"source_path": source_path, "output_path": output_path, "format": format})
+    return _json(result)
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
+

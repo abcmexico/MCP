@@ -1,0 +1,8 @@
+[general]
+name=FreeCADMCP
+title=FreeCAD MCP
+description=Puente local seguro para usar FreeCAD desde un cliente MCP
+version=0.1.0
+author=abcmexico
+license=MIT
+
