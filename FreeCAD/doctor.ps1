@@ -52,7 +52,7 @@ function Find-FreeCAD {
 function Get-LatestStableFreeCAD {
     try {
         $page = Invoke-WebRequest -Uri "https://www.freecad.org/downloads.php?lang=es" -UseBasicParsing -TimeoutSec 20
-        $match = [regex]::Match($page.Content, '(?:VersiÃ³n estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
+        $match = [regex]::Match($page.Content, '(?:Version estable actual|Current stable version)\s*:\s*([0-9]+\.[0-9]+\.[0-9]+)', 'IgnoreCase')
         if ($match.Success) { return $match.Groups[1].Value }
     } catch {
         return $null
@@ -60,7 +60,7 @@ function Get-LatestStableFreeCAD {
     return $null
 }
 
-Write-Host "DiagnÃ³stico MCP local para FreeCAD" -ForegroundColor Cyan
+Write-Host "Diagnostico MCP local para FreeCAD" -ForegroundColor Cyan
 Write-Host "Ruta del proyecto: $Root"
 
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
@@ -73,7 +73,7 @@ if ($python) {
     $pythonVersion = & $python.Source --version 2>&1
     Write-Host "Python: $pythonVersion [$($python.Source)]"
 } else {
-    Write-Warning "Python no se encontrÃ³ en PATH"
+    Write-Warning "Python no se encontro en PATH"
     $healthy = $false
 }
 
@@ -81,7 +81,7 @@ $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {
     Write-Host "Node.js: $(& $node.Source --version) [$($node.Source)]"
 } else {
-    Write-Host "Node.js: no requerido por esta implementaciÃ³n" -ForegroundColor DarkGray
+    Write-Host "Node.js: no requerido por esta implementacion" -ForegroundColor DarkGray
 }
 
 $installations = @(Find-FreeCAD)
@@ -91,9 +91,9 @@ if ($installations.Count -gt 0) {
         Write-Host "FreeCADCmd: $($item.Cmd)" -ForegroundColor Green
     }
     $latest = Get-LatestStableFreeCAD
-    if ($latest) { Write-Host "Ãšltima estable oficial detectada: $latest" }
+    if ($latest) { Write-Host "Ultima estable oficial detectada: $latest" }
 } else {
-    Write-Warning "No se encontrÃ³ FreeCAD en el registro ni en rutas habituales"
+    Write-Warning "No se encontro FreeCAD en el registro ni en rutas habituales"
     $healthy = $false
 }
 
@@ -112,12 +112,12 @@ if (Test-Path (Join-Path $addon "InitGui.py")) { Write-Host "Complemento FreeCAD
 else { Write-Warning "Complemento FreeCAD: no instalado"; $healthy = $false }
 
 $freecadConfig = Join-Path $env:APPDATA "FreeCAD\ABCMexicoFreeCADMCP\config.json"
-if (Test-Path $freecadConfig) { Write-Host "ConfiguraciÃ³n del puente: encontrada" -ForegroundColor Green }
-else { Write-Warning "ConfiguraciÃ³n del puente: no encontrada"; $healthy = $false }
+if (Test-Path $freecadConfig) { Write-Host "Configuracion del puente: encontrada" -ForegroundColor Green }
+else { Write-Warning "Configuracion del puente: no encontrada"; $healthy = $false }
 
 $codexConfig = Join-Path $env:USERPROFILE ".codex\config.toml"
-if (Test-Path $codexConfig) { Write-Host "ConfiguraciÃ³n de Codex: encontrada; el bloque debe pegarse manualmente" }
-else { Write-Warning "No se encontrÃ³ configuraciÃ³n existente de Codex; crÃ©ala al pegar el bloque" }
+if (Test-Path $codexConfig) { Write-Host "Configuracion de Codex: encontrada; el bloque debe pegarse manualmente" }
+else { Write-Warning "No se encontro configuracion existente de Codex; creala al pegar el bloque" }
 
 if ($healthy) {
     exit 0
