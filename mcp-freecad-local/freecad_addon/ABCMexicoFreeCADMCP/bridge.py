@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import secrets
@@ -53,6 +54,8 @@ class _Dispatcher:
             self._qt = Dispatcher()
 
     def call(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("operation") == "__ping__":
+            return {"ok": True, "result": {"pid": os.getpid(), "message": "bridge-ready"}}
         if self._qt is None:
             try:
                 return {"ok": True, "result": execute(payload["operation"], payload.get("parameters", {}))}
@@ -90,10 +93,26 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 _server = None
+_metadata_path: Path | None = None
+
+
+def _cleanup_metadata() -> None:
+    path = _metadata_path
+    if path is None or not path.exists():
+        return
+    try:
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+        if int(metadata.get("pid", -1)) == os.getpid():
+            path.unlink(missing_ok=True)
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+
+
+atexit.register(_cleanup_metadata)
 
 
 def start_bridge() -> None:
-    global _server
+    global _server, _metadata_path
     if _server is not None:
         return
     config_dir = _config_dir()
@@ -118,7 +137,10 @@ def start_bridge() -> None:
         "token": token,
         "pid": os.getpid(),
     }
-    (runtime_dir / "bridge.json").write_text(json.dumps(metadata), encoding="utf-8")
+    _metadata_path = runtime_dir / "bridge.json"
+    temporary = _metadata_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(metadata), encoding="utf-8")
+    temporary.replace(_metadata_path)
     thread = threading.Thread(target=server.serve_forever, name="FreeCADMCPBridge", daemon=True)
     thread.start()
 

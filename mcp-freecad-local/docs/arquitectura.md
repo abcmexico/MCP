@@ -17,9 +17,16 @@
 
 ### Visible
 
-El servidor intenta usar el puente de una instancia abierta. Si no existe,
-puede iniciar FreeCAD con el módulo local y esperar a que el puente esté listo.
-Las operaciones se envían al hilo principal de FreeCAD mediante una señal Qt.
+El servidor usa el puente de una instancia abierta. Si no existe y no hay otra
+instancia de FreeCAD en ejecución, puede iniciar una instancia controlada y
+esperar a que el puente esté listo. Si FreeCAD ya está abierto sin el puente,
+no abre una segunda ventana: informa que debe reiniciarse para cargar el
+complemento. Las operaciones se envían al hilo principal mediante una señal Qt.
+
+Las operaciones de creación usan `FreeCADCmd` por defecto. Para mostrar el
+resultado se crea y valida primero el archivo y después se llama a
+`freecad_open_document`. Así un fallo visual no deja una creación a medias ni
+provoca reintentos que abran varias ventanas.
 
 ### Sin interfaz
 

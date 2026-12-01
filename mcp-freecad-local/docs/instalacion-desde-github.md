@@ -112,6 +112,8 @@ Un resultado correcto se parece a este. Las rutas y las versiones pueden cambiar
 
 Lo importante es que aparezcan `encontrado`, `OK`, `instalado` y `encontrada` en las lineas anteriores. Si falta una de ellas, no continues con la prueba funcional.
 
+`setup.ps1 -CheckOnly` confirma la instalacion del complemento y su configuracion, pero no demuestra que una instancia ya abierta de FreeCAD haya cargado el complemento. Despues de abrir FreeCAD nuevamente, pide a Codex `Ejecuta freecad_health_check` y confirma que el resultado incluya `bridge_active: true`.
+
 En una conversacion nueva de Codex solicita:
 
     Comprueba primero la instalacion de FreeCAD. Crea un soporte en L con una placa base, una placa vertical y dos perforaciones. Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muestralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
@@ -163,6 +165,8 @@ El bloque hace una copia de respaldo y actualiza los archivos en la misma ubicac
 
 La ruta final conserva el mismo nombre, por lo que normalmente no necesitas cambiar `config.toml`. Si aparece un bloque nuevo, no dupliques `[mcp_servers.freecad]`. Reinicia Codex Desktop y repite la prueba funcional del soporte en L.
 
+La configuracion instalada no garantiza que el puente este activo. Si FreeCAD estaba abierto durante la instalacion o actualizacion del complemento, cierra sus ventanas y abre FreeCAD nuevamente; Codex Desktop puede permanecer abierto. Para una prueba visible, el MCP debe crear y validar primero con `FreeCADCmd` y despues llamar a `freecad_open_document`.
+
 Si `Copy-Item` informa que un archivo esta siendo usado por otro proceso, detente. No muevas ni elimines la carpeta final. Identifica la aplicacion que mantiene el archivo abierto, cierrala solo si es necesario y vuelve a ejecutar el bloque desde una ventana de PowerShell ubicada fuera de `mcp-freecad-local`.
 
 ### Actualizacion solicitada desde Codex mediante una URL
@@ -194,6 +198,8 @@ El MCP descarga la revision en una carpeta temporal, inicia un actualizador inde
 - No se reconoce setup.ps1: ejecuta Get-Location y revisa que estes en mcp-freecad-local.
 - Faltan dependencias: ejecuta setup.ps1 con Internet disponible y repite -CheckOnly.
 - Codex no muestra el servidor: revisa %USERPROFILE%\.codex\config.toml, evita duplicar el bloque y reinicia Codex.
+- FreeCAD aparece instalado pero el puente no esta activo: cierra todas las ventanas de FreeCAD, abre FreeCAD nuevamente y ejecuta `freecad_health_check`. Codex Desktop puede permanecer abierto.
+- Aparecen varias ventanas de FreeCAD: detente y no repitas la operacion; el MCP debe informar el error y limpiar la instancia que haya iniciado.
 - La carpeta final ya existe: renombrala como mcp-freecad-local-backup; no mezcles carpetas.
 
 

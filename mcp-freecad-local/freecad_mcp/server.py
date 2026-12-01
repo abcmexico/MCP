@@ -20,7 +20,8 @@ mcp = FastMCP(
     instructions=(
         "MCP local para FreeCAD en Windows. Usa primero freecad_health_check cuando "
         "haya dudas sobre la instalación. Las operaciones de escritura requieren "
-        "confirm=true y trabajan sobre una copia por defecto. No ejecutes código Python arbitrario."
+        "confirm=true y trabajan sobre una copia por defecto. Las creaciones usan FreeCADCmd por defecto; "
+        "usa freecad_open_document para mostrar el archivo en FreeCAD. No ejecutes código Python arbitrario ni uses control externo de la computadora."
     ),
 )
 
@@ -96,17 +97,44 @@ def _target_parameters(
 def freecad_health_check() -> str:
     installations = find_freecad_installations()
     selected = find_freecad()
+    bridge_status = FreeCADClient("auto").bridge_status()
     return _json(
         {
             "ok": bool(selected),
+            "installation_ok": bool(selected),
+            "ready_for_headless": bool(selected),
+            "ready_for_visible": bool(selected and bridge_status.get("active")),
             "reference_freecad_version": REFERENCE_FREECAD_VERSION,
             "download_page": FREECAD_DOWNLOAD_PAGE,
             "installations": [item.as_dict() for item in installations],
             "selected": selected.as_dict() if selected else None,
+            "bridge": bridge_status,
+            "bridge_active": bridge_status.get("active", False),
             "runtime_dir": str(Path(__file__).resolve().parents[1] / "runtime"),
-            "message": "FreeCAD encontrado" if selected else "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta.",
+            "message": (
+                "FreeCAD encontrado; el puente visual esta activo."
+                if selected and bridge_status.get("active")
+                else "FreeCAD encontrado, pero el puente visual no esta activo; cierra y vuelve a abrir FreeCAD."
+                if selected
+                else "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta."
+            ),
         }
     )
+
+
+@mcp.tool(
+    name="freecad_open_document",
+    description=(
+        "Abre y muestra un archivo FCStd en FreeCAD mediante el puente MCP. "
+        "Usala despues de crear y validar el modelo en modo headless; no uses Chrome ni control manual de la computadora. "
+        "Si FreeCAD esta abierto sin el puente, solicita reiniciarlo en lugar de abrir otra ventana."
+    ),
+)
+def freecad_open_document(
+    source_path: str = Field(description="Ruta completa al archivo .FCStd que se desea mostrar"),
+) -> str:
+    result = _client("visible").execute("open_document", {"source_path": source_path})
+    return _json(result)
 
 
 @mcp.tool(
@@ -187,7 +215,7 @@ def freecad_prepare_working_copy(
 )
 def freecad_inspect_document(
     source_path: str | None = Field(default=None, description="Ruta al archivo .FCStd; omitir para el documento activo en modo visible"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecucion"),
 ) -> str:
     return _json(_client(execution_mode).execute("inspect_document", {"source_path": source_path}))
 
@@ -208,7 +236,7 @@ def freecad_create_box(
     client: str | None = Field(default=None, description="Cliente para la copia de trabajo"),
     project: str | None = Field(default=None, description="Proyecto para la copia de trabajo"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; headless evita abrir ventanas durante la creacion"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar la operación"),
 ) -> str:
     if not confirm:
@@ -234,7 +262,7 @@ def freecad_create_cylinder(
     client: str | None = Field(default=None, description="Cliente"),
     project: str | None = Field(default=None, description="Proyecto"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecución"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; headless evita abrir ventanas durante la creacion"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
 ) -> str:
     if not confirm:
@@ -265,7 +293,7 @@ def freecad_create_l_bracket(
     client: str | None = Field(default=None, description="Cliente para separar el proyecto"),
     project: str | None = Field(default=None, description="Proyecto para separar el trabajo"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="new_document", description="Destino del modelo"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecucion"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; usa freecad_open_document despues de validar"),
     confirm: bool = Field(default=False, description="Debe ser true despues de confirmar la operacion"),
 ) -> str:
     if not confirm:
@@ -315,7 +343,7 @@ def freecad_boolean_operation(
     client: str | None = Field(default=None, description="Cliente"),
     project: str | None = Field(default=None, description="Proyecto"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; headless evita abrir ventanas durante la operacion"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
 ) -> str:
     if not confirm:

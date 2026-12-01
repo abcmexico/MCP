@@ -83,6 +83,27 @@ def inspect_document(parameters: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def open_document(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Open a validated FCStd file in the active FreeCAD GUI and fit the view."""
+    import FreeCADGui as Gui
+
+    source_path = parameters.get("source_path")
+    if not source_path:
+        raise ValueError("source_path es obligatorio para mostrar un documento")
+    doc = _open_document(source_path)
+    try:
+        Gui.activeDocument().activeView().viewAxonometric()
+        Gui.activeDocument().activeView().fitAll()
+    except Exception:
+        # Opening remains successful even if a particular view command is unavailable.
+        pass
+    return {
+        "document": getattr(doc, "Label", getattr(doc, "Name", "")),
+        "file_name": getattr(doc, "FileName", ""),
+        "visible": True,
+    }
+
+
 def create_box(parameters: dict[str, Any]) -> dict[str, Any]:
     doc = _open_document(parameters.get("source_path"))
     name = _safe_name(parameters.get("name", "Caja"))
@@ -233,6 +254,7 @@ def export_document(parameters: dict[str, Any]) -> dict[str, Any]:
 
 DISPATCH = {
     "inspect_document": inspect_document,
+    "open_document": open_document,
     "create_box": create_box,
     "create_cylinder": create_cylinder,
     "create_l_bracket": create_l_bracket,
