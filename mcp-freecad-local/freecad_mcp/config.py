@@ -10,6 +10,7 @@ from typing import Any
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+MCP_RELEASE = "1.31.0"
 RUNTIME_DIR = PACKAGE_ROOT / "runtime"
 PROJECTS_DIR = PACKAGE_ROOT / "projects"
 ADDON_SOURCE_DIR = PACKAGE_ROOT / "freecad_addon" / "ABCMexicoFreeCADMCP"

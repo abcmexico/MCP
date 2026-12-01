@@ -15,6 +15,8 @@ from .config import ADDON_SOURCE_DIR, RUNTIME_DIR, find_freecad
 
 
 _HEADLESS_LOCK = threading.Lock()
+_HEADLESS_TIMEOUT_SECONDS = 180
+_HEADLESS_POLL_SECONDS = 0.25
 
 
 class FreeCADClient:
@@ -186,6 +188,23 @@ class FreeCADClient:
             time.sleep(0.25)
         raise RuntimeError("FreeCAD abrió, pero el puente no estuvo disponible a tiempo")
 
+    @staticmethod
+    def _read_response(path: Path) -> dict[str, Any] | None:
+        if not path.exists():
+            return None
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return value if isinstance(value, dict) else None
+
+    @staticmethod
+    def _log_tail(path: Path, limit: int = 4000) -> str:
+        try:
+            return path.read_text(encoding="utf-8", errors="replace").strip()[-limit:]
+        except OSError:
+            return ""
+
     def _execute_headless(self, operation: str, parameters: dict[str, Any]) -> dict[str, Any]:
         installation = find_freecad()
         if installation is None:
@@ -193,8 +212,16 @@ class FreeCADClient:
         RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
         folder = RUNTIME_DIR / "requests"
         folder.mkdir(parents=True, exist_ok=True)
-        request = folder / f"request-{uuid.uuid4().hex}.json"
-        response = folder / f"response-{uuid.uuid4().hex}.json"
+        request_id = uuid.uuid4().hex
+        request = folder / f"request-{request_id}.json"
+        response = folder / f"response-{request_id}.json"
+        config_folder = RUNTIME_DIR / "freecadcmd-config"
+        config_folder.mkdir(parents=True, exist_ok=True)
+        user_config = config_folder / f"user-{request_id}.cfg"
+        system_config = config_folder / f"system-{request_id}.cfg"
+        log_folder = RUNTIME_DIR / "logs"
+        log_folder.mkdir(parents=True, exist_ok=True)
+        log_path = log_folder / f"freecadcmd-{request_id}.log"
         try:
             request.write_text(
                 json.dumps(
@@ -203,37 +230,57 @@ class FreeCADClient:
                 ),
                 encoding="utf-8",
             )
+            minimal_config = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n'
+                '<FCParameters><FCParamGroup Name="Root"/></FCParameters>\n'
+            )
+            user_config.write_text(minimal_config, encoding="utf-8")
+            system_config.write_text(minimal_config, encoding="utf-8")
             env = os.environ.copy()
             env["FREECAD_MCP_REQUEST"] = str(request)
             env["FREECAD_MCP_RESPONSE"] = str(response)
             env["FREECAD_MCP_ROOT"] = str(RUNTIME_DIR.parent)
             worker = ADDON_SOURCE_DIR / "worker.py"
             with _HEADLESS_LOCK:
-                process = subprocess.Popen(
-                    [installation.cmd, str(worker)],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    env=env,
-                    cwd=str(folder),
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                try:
-                    stdout, stderr = process.communicate(timeout=180)
-                except subprocess.TimeoutExpired as exc:
-                    self._stop_process(process)
-                    raise RuntimeError(
-                        f"FreeCADCmd excedio el limite de 180 segundos (PID {process.pid}) y fue detenido."
-                    ) from exc
-            if not response.exists():
-                details = (stderr or stdout or "sin salida").strip()[-2000:]
-                raise RuntimeError(f"FreeCADCmd no devolvió una respuesta: {details}")
-            payload = json.loads(response.read_text(encoding="utf-8"))
+                with log_path.open("w", encoding="utf-8", errors="replace") as log_handle:
+                    process = subprocess.Popen(
+                        [installation.cmd, "-u", str(user_config), "-s", str(system_config), str(worker)],
+                        stdout=log_handle,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        env=env,
+                        cwd=str(folder),
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    payload = None
+                    deadline = time.monotonic() + _HEADLESS_TIMEOUT_SECONDS
+                    while time.monotonic() < deadline:
+                        payload = self._read_response(response)
+                        if payload is not None:
+                            break
+                        if process.poll() is not None:
+                            break
+                        time.sleep(_HEADLESS_POLL_SECONDS)
+                    if payload is None:
+                        if process.poll() is None:
+                            self._stop_process(process)
+                        else:
+                            process.wait(timeout=5)
+                        details = self._log_tail(log_path)
+                        suffix = f" Log: {log_path}" if log_path.exists() else ""
+                        raise RuntimeError(
+                            f"FreeCADCmd no devolvio una respuesta en {_HEADLESS_TIMEOUT_SECONDS} segundos."
+                            f" El proceso fue detenido.{suffix}\n{details}"
+                        )
+                    if process.poll() is None:
+                        self._stop_process(process)
+                    else:
+                        process.wait(timeout=5)
             if not payload.get("ok"):
-                raise RuntimeError(payload.get("error", "FreeCADCmd rechazó la operación"))
+                raise RuntimeError(payload.get("error", "FreeCADCmd rechazo la operacion"))
             return payload.get("result", {})
         finally:
-            for path in (request, response):
+            for path in (request, response, user_config, system_config):
                 try:
                     path.unlink(missing_ok=True)
                 except OSError:

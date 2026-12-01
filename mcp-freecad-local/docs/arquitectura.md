@@ -33,7 +33,10 @@ provoca reintentos que abran varias ventanas.
 El servidor localiza `FreeCADCmd`, crea una solicitud temporal y ejecuta un
 worker controlado. El proceso devuelve JSON y termina. No se usa
 `FreeCADGui`, por lo que las operaciones que dependan exclusivamente de la
-interfaz no estarán disponibles en este modo.
+interfaz no estarán disponibles en este modo. Cada ejecución usa archivos de
+configuración aislados y conserva un log en `runtime/logs`. El cliente lee la
+respuesta JSON antes de esperar la terminación del proceso y detiene el proceso
+si continúa abierto después de responder.
 
 ## Protección de archivos
 

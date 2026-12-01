@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -11,7 +14,7 @@ from pydantic import Field
 
 from .client import FreeCADClient
 from .bom_exports import export_bom
-from .config import FREECAD_DOWNLOAD_PAGE, PACKAGE_ROOT, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
+from .config import MCP_RELEASE, FREECAD_DOWNLOAD_PAGE, PACKAGE_ROOT, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
 from .projects import backup_file, ensure_project, prepare_working_copy
 
 
@@ -79,6 +82,10 @@ def _target_parameters(
         if client and project:
             directories = ensure_project(client, project)
             save_path = directories["work"] / f"{default_name}.FCStd"
+            if save_path.exists():
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                save_path = directories["work"] / f"{default_name}-{stamp}-{uuid.uuid4().hex[:6]}.FCStd"
+                details["collision_avoided"] = True
             details["save_path"] = str(save_path)
             return {"save_path": str(save_path)}, details
         return {}, details
@@ -104,6 +111,10 @@ def freecad_health_check() -> str:
             "installation_ok": bool(selected),
             "ready_for_headless": bool(selected),
             "ready_for_visible": bool(selected and bridge_status.get("active")),
+            "mcp_release": MCP_RELEASE,
+            "package_root": str(PACKAGE_ROOT),
+            "server_module": str(Path(__file__).resolve()),
+            "python_executable": sys.executable,
             "reference_freecad_version": REFERENCE_FREECAD_VERSION,
             "download_page": FREECAD_DOWNLOAD_PAGE,
             "installations": [item.as_dict() for item in installations],
