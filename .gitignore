@@ -21,4 +21,4 @@ logs/
 *.csv
 !examples/*.csv
 !templates/**/*.csv
-
+mcp-freecad-local/codex-mcp-freecad.toml
