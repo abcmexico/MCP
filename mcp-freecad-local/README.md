@@ -223,7 +223,7 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 - Falta FreeCAD: instala FreeCAD o acepta su descarga y repite setup.ps1.
 - Faltan dependencias: ejecuta setup.ps1 con Internet disponible; no continues hasta que -CheckOnly diga dependencias OK.
 - Codex no muestra el servidor: revisa %USERPROFILE%\.codex\config.toml, evita duplicar el bloque y reinicia Codex.
-- FreeCAD aparece instalado pero el puente no esta activo: ejecuta `freecad_health_check`. Si `process_state.running` es false, usa `freecad_start_visible_session`; si hay un PID sin puente, conserva el trabajo, cierra esa sesión y vuelve a intentarlo. Codex Desktop puede permanecer abierto.
+- FreeCAD aparece instalado pero el puente no esta activo: ejecuta `freecad_health_check`. Si `process_state.running` es false, usa `freecad_start_visible_session`; si hay un PID oculto sin puente, conserva el trabajo, pide confirmacion y usa `freecad_reset_stale_session`. Codex Desktop puede permanecer abierto.
 - Aparecen varias ventanas de FreeCAD: detente y no repitas la operacion; el MCP debe informar el error y limpiar la instancia que haya iniciado.
 - La carpeta final ya existe: renombrala como mcp-freecad-local-backup; no mezcles carpetas.
 
