@@ -24,6 +24,21 @@ SERVICE_CAPABILITIES: dict[str, dict[str, Any]] = {
         "features": ["kerf", "margin", "spacing", "rotation", "grain_lock", "utilization"],
         "algorithm": "deterministic bottom-left envelope heuristic; not a global optimum",
     },
+    "rendering": {
+        "tools": ["freecad_render_view"],
+        "formats": ["png", "jpg"],
+        "features": ["camera_view", "fit_all", "orthographic_presentation"],
+    },
+    "bim": {
+        "tools": ["freecad_bim_capabilities"],
+        "features": ["walls", "slabs", "beams", "columns", "doors", "windows", "roofs", "stairs", "levels", "rooms", "metadata"],
+        "limitation": "No sustituye todavía un modelo IFC completo ni un motor de detección de interferencias.",
+    },
+    "assembly": {
+        "tools": ["freecad_assembly_capabilities"],
+        "features": ["components", "groups", "joints_metadata", "placements"],
+        "limitation": "Las juntas se registran y validan; el solucionador cinemático aún no está implementado.",
+    },
 }
 
 
@@ -33,11 +48,11 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
         "description": "Volúmenes base para piezas mecánicas, arquitectura y composición escultórica.",
     },
     "profiles": {
-        "operations": ["polygon", "rectangle", "circle", "ellipse", "bezier"],
+        "operations": ["polygon", "rectangle", "circle", "ellipse", "bezier", "bspline", "panel"],
         "description": "Perfiles 2D y curvas para alas, carrocerías, paneles, techos y siluetas orgánicas.",
     },
     "solid_operations": {
-        "operations": ["extrude", "revolve", "loft", "fuse", "cut", "common", "compound"],
+        "operations": ["extrude", "revolve", "loft", "sweep", "offset", "thicken", "fuse", "cut", "common", "compound"],
         "description": "Construcción de sólidos y composición de componentes.",
     },
     "shape_operations": {
@@ -47,6 +62,14 @@ CAPABILITIES: dict[str, dict[str, Any]] = {
     "presentation": {
         "operations": ["appearance", "group", "metadata"],
         "description": "Color, transparencia, grupos, nombres y datos para BOM.",
+    },
+    "bim": {
+        "operations": ["wall", "slab", "beam", "column", "door", "window", "roof", "stairs", "foundation", "room"],
+        "description": "Elementos arquitectónicos parametrizados con metadatos BIM básicos.",
+    },
+    "assembly": {
+        "operations": ["assembly", "joint"],
+        "description": "Agrupación de componentes y juntas declarativas verificables.",
     },
     "future_extensions": {
         "operations": ["sketch_constraints", "assemblies", "joints", "sheet_metal", "weld_beads", "architecture_presets"],
