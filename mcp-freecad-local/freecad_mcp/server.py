@@ -170,8 +170,8 @@ def freecad_start_visible_session() -> str:
                 "error": str(exc),
                 "process_state": client.freecad_process_state(),
                 "next_action": (
-                    "Si existe un PID de FreeCAD sin puente, conserva el trabajo y cierra esa sesión "
-                    "desde FreeCAD o el Administrador de tareas antes de volver a intentarlo."
+                    "Si existe un PID de FreeCAD sin puente, conserva el trabajo y usa "
+                    "freecad_reset_stale_session con confirmación explícita antes de volver a intentarlo."
                 ),
             }
         )
@@ -190,6 +190,46 @@ def freecad_open_document(
 ) -> str:
     result = _client("visible").execute("open_document", {"source_path": source_path})
     return _json(result)
+
+
+@mcp.tool(
+    name="freecad_reset_stale_session",
+    description=(
+        "Cierra únicamente procesos ocultos de FreeCAD que no tienen puente activo. "
+        "Nunca cierra una ventana visible ni una sesión con puente. Requiere confirm=true "
+        "porque un proceso oculto podría contener trabajo no guardado."
+    ),
+)
+def freecad_reset_stale_session(
+    confirm: bool = Field(default=False, description="Confirma terminar procesos ocultos de FreeCAD"),
+) -> str:
+    client = FreeCADClient("visible")
+    state = client.freecad_process_state()
+    if not confirm:
+        return _json(
+            {
+                "requires_confirmation": True,
+                "message": (
+                    "Se terminarán únicamente procesos ocultos de FreeCAD sin puente activo. "
+                    "Podrían contener trabajo no guardado."
+                ),
+                "process_state": state,
+                "next_step": "Confirma explícitamente y vuelve a llamar con confirm=true.",
+            }
+        )
+    try:
+        return _json({"ok": True, "result": client.reset_stale_session()})
+    except Exception as exc:
+        return _json(
+            {
+                "ok": False,
+                "stage": "reset_stale_session",
+                "message": "No se pudo limpiar la sesión oculta de FreeCAD.",
+                "error": str(exc),
+                "process_state": client.freecad_process_state(),
+                "next_action": "No repitas automáticamente. Conserva el PID y decide si debes cerrarlo manualmente.",
+            }
+        )
 
 
 @mcp.tool(
@@ -445,8 +485,9 @@ def freecad_create_l_bracket_workflow(
                 "error": str(exc),
                 "process_state": visible.freecad_process_state(),
                 "next_action": (
-                    "Revisa el PID indicado, cierra o reinicia la sesión de FreeCAD si corresponde "
-                    "y vuelve a solicitar el flujo. No se hizo un fallback headless."
+                    "Revisa el PID indicado. Si es un proceso oculto, usa "
+                    "freecad_reset_stale_session con confirmación explícita y vuelve a solicitar el flujo. "
+                    "No se hizo un fallback headless."
                 ),
             }
         )
