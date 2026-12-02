@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from bom import generate_bom
+from modeling import build_model
 
 
 ALLOWED_EXPORTS = {"stp", "step", "iges", "igs", "stl", "obj", "brep"}
@@ -127,6 +128,12 @@ def create_cylinder(parameters: dict[str, Any]) -> dict[str, Any]:
     doc.recompute()
     _save_if_requested(doc, parameters.get("save_path"))
     return {"created": _shape_info(obj), "document": getattr(doc, "FileName", "")}
+
+
+def create_model(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Build a validated declarative model plan without executing source code."""
+
+    return build_model(parameters)
 
 
 def boolean_operation(parameters: dict[str, Any]) -> dict[str, Any]:
@@ -257,6 +264,7 @@ DISPATCH = {
     "open_document": open_document,
     "create_box": create_box,
     "create_cylinder": create_cylinder,
+    "create_model": create_model,
     "create_l_bracket": create_l_bracket,
     "boolean_operation": boolean_operation,
     "measure_document": measure_document,
