@@ -1,0 +1,62 @@
+# Modelado declarativo y capacidades extensibles
+
+El MCP no debe tener una herramienta distinta para cada objeto. Un robot, un
+vehículo, una casa, un castillo, un insecto o una nave se construyen como un
+plan de componentes. El agente consulta primero `freecad_capabilities` y luego
+usa `freecad_create_model` con un plan JSON validado.
+
+## Capacidades actuales
+
+- Primitivas: `box`, `cylinder`, `sphere`, `cone`, `torus`, `capsule`.
+- Perfiles: `polygon`, `rectangle`, `circle`, `ellipse`, `bezier`.
+- Sólidos: `extrude`, `revolve`, `loft`, `fuse`, `cut`, `common`, `compound`.
+- Composición: `transform`, `mirror`, `linear_pattern`, `circular_pattern`.
+- Acabados y presentación: `fillet`, `chamfer`, `appearance`, `group`, `metadata`.
+
+Estas capacidades cubren una base común para piezas mecánicas, brazos y
+articulaciones, carrocerías, alas, techos, muros, torres, chimeneas, troncos y
+esculturas. Los flujos específicos son atajos; no sustituyen al modelador
+general.
+
+## Forma del plan
+
+```json
+{
+  "name": "Ala orgánica",
+  "components": [
+    {
+      "id": "perfil",
+      "kind": "bezier",
+      "params": {
+        "points": [[0,0,0], [30,10,0], [45,35,0], [0,50,0]]
+      }
+    },
+    {
+      "id": "ala",
+      "kind": "extrude",
+      "source": "perfil",
+      "params": {"vector": [0,0,2]},
+      "appearance": {"color": "#D63A8C", "transparency": 0}
+    }
+  ]
+}
+```
+
+Los componentes se referencian por `id`. El plan no puede contener Python,
+`shell`, `eval`, comandos externos ni instrucciones equivalentes. Las
+operaciones de escritura siguen requiriendo confirmación y copia de trabajo.
+
+## Regla de expansión
+
+Cuando una solicitud necesita una operación que no aparece en
+`freecad_capabilities`, el MCP debe devolver una capacidad faltante y detenerse
+sin declarar un resultado falso. La ampliación correcta es añadir una operación
+validada al registro y a su implementación, acompañada por una prueba; no
+ejecutar código arbitrario enviado dentro del plan ni crear silenciosamente una
+herramienta específica para el último ejemplo.
+
+Las extensiones previstas incluyen restricciones de sketch, ensamblajes y
+uniones, chapa, cordones de soldadura, patrones arquitectónicos y bibliotecas
+de componentes. Hasta que se implementen, deben aparecer como futuras y no como
+capacidades disponibles.
+
