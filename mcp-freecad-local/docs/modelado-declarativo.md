@@ -77,3 +77,16 @@ DWG es opcional: solamente se crea si la instalación tiene un conversor
 compatible configurado. Si no existe, el MCP conserva DXF como salida
 interoperable y lo informa explícitamente.
 
+## BIM, arquitectura y ensamblaje
+
+El plan también puede crear `wall`, `slab`, `beam`, `column`, `door`, `window`,
+`roof`, `stairs`, `foundation` y `room`. Cada elemento puede llevar metadatos
+como `ifc_class`, `level`, `material`, `fire_rating`, `room` y `part_number`.
+Estos elementos son una base BIM ligera: todavía no sustituyen un archivo IFC
+completo, cálculo estructural ni detección automática de interferencias.
+
+Para ensamblajes se usan `assembly` y `joint`. Los componentes quedan agrupados
+y las juntas guardan tipo, padre, hijo, eje y límites para inspección y BOM. La
+versión actual no resuelve todavía la cinemática ni las colisiones; no debe
+presentar una junta declarada como una simulación validada.
+
