@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freecad-mcp"
-version = "1.31.0"
+version = "1.32.0"
 description = "MCP local extensible para FreeCAD en Windows"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -28,4 +28,5 @@ include = ["freecad_mcp*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
 
