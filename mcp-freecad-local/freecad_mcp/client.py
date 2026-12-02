@@ -36,13 +36,22 @@ class FreeCADClient:
         mode = self.execution_mode
         if mode not in {"auto", "visible", "headless"}:
             raise ValueError("execution_mode debe ser auto, visible o headless")
-        if mode in {"auto", "visible"}:
-            try:
-                return self._execute_bridge(operation, parameters, start_if_missing=(mode == "visible"))
-            except RuntimeError:
-                if mode == "visible":
-                    raise
-        return self._execute_headless(operation, parameters)
+        if mode == "headless":
+            return self._execute_headless(operation, parameters)
+        if mode == "visible":
+            return self._execute_bridge(operation, parameters, start_if_missing=True)
+
+        # "auto" must never silently spend the headless timeout after a
+        # visible request loses its bridge. The caller must choose a mode.
+        bridge = self.bridge_status()
+        if not bridge.get("active"):
+            raise RuntimeError(
+                "La operación requiere decidir entre FreeCAD visible y FreeCADCmd headless, "
+                "pero el puente visual no está activo. No se creó ni modificó ningún archivo. "
+                "Cierra y vuelve a abrir FreeCAD y ejecuta freecad_health_check; "
+                "si no necesitas la interfaz, solicita explícitamente execution_mode=headless."
+            )
+        return self._execute_bridge(operation, parameters, start_if_missing=False)
 
     def _bridge_metadata(self) -> dict[str, Any] | None:
         path = RUNTIME_DIR / "bridge.json"
@@ -268,16 +277,24 @@ class FreeCADClient:
                             process.wait(timeout=5)
                         details = self._log_tail(log_path)
                         suffix = f" Log: {log_path}" if log_path.exists() else ""
+                        return_code = process.returncode
                         raise RuntimeError(
-                            f"FreeCADCmd no devolvio una respuesta en {_HEADLESS_TIMEOUT_SECONDS} segundos."
-                            f" El proceso fue detenido.{suffix}\n{details}"
+                            f"FreeCADCmd no devolvió una respuesta para la operación '{operation}' "
+                            f"en {_HEADLESS_TIMEOUT_SECONDS} segundos. El proceso fue detenido "
+                            f"(returncode={return_code}). No se debe asumir que el archivo es válido. "
+                            f"Revisa el log y no repitas automáticamente una escritura.{suffix}\n{details}"
                         )
                     if process.poll() is None:
                         self._stop_process(process)
                     else:
                         process.wait(timeout=5)
             if not payload.get("ok"):
-                raise RuntimeError(payload.get("error", "FreeCADCmd rechazo la operacion"))
+                details = self._log_tail(log_path)
+                raise RuntimeError(
+                    f"FreeCAD rechazó la operación '{operation}': "
+                    f"{payload.get('error', 'error no especificado')}. "
+                    f"Log: {log_path}\n{details}"
+                )
             return payload.get("result", {})
         finally:
             for path in (request, response, user_config, system_config):
@@ -285,4 +302,5 @@ class FreeCADClient:
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
+
 
