@@ -16,12 +16,20 @@ def _config_dir() -> Path:
     override = os.environ.get("FREECAD_MCP_CONFIG_DIR")
     if override:
         return Path(override)
+    legacy = Path(os.environ.get("APPDATA", ".")) / "FreeCAD" / "ABCMexicoFreeCADMCP"
     try:
         import FreeCAD as App
 
-        return Path(App.getUserAppDataDir()) / "ABCMexicoFreeCADMCP"
+        versioned = Path(App.getUserAppDataDir()) / "ABCMexicoFreeCADMCP"
+        # FreeCAD 1.x may return a versioned user directory (for example
+        # ...\\FreeCAD\\v1-1), while setup.ps1 keeps the shared bridge
+        # configuration in ...\\FreeCAD\\ABCMexicoFreeCADMCP. Prefer the
+        # existing configured directory so both launch modes share one bridge.
+        if (legacy / "config.json").exists() and not (versioned / "config.json").exists():
+            return legacy
+        return versioned
     except Exception:
-        return Path(os.environ.get("APPDATA", ".")) / "FreeCAD" / "ABCMexicoFreeCADMCP"
+        return legacy
 
 
 class _Dispatcher:
@@ -124,8 +132,9 @@ def start_bridge() -> None:
             config = json.loads(config_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             config = {}
-    runtime_dir = Path(os.environ.get("FREECAD_MCP_RUNTIME", config.get("runtime_dir", "")))
-    if not runtime_dir:
+    runtime_value = os.environ.get("FREECAD_MCP_RUNTIME") or config.get("runtime_dir")
+    runtime_dir = Path(runtime_value) if runtime_value else Path()
+    if not runtime_value:
         runtime_dir = Path(os.environ.get("FREECAD_MCP_ROOT", ".")) / "runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     token = str(config.get("token") or secrets.token_urlsafe(32))

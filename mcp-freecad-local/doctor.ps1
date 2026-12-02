@@ -107,9 +107,24 @@ if (Test-Path $VenvPython) {
     $healthy = $false
 }
 
-$addon = Join-Path $env:APPDATA "FreeCAD\Mod\ABCMexicoFreeCADMCP"
-if (Test-Path (Join-Path $addon "InitGui.py")) { Write-Host "Complemento FreeCAD: instalado" -ForegroundColor Green }
-else { Write-Warning "Complemento FreeCAD: no instalado"; $healthy = $false }
+$addonTargets = @(
+    (Join-Path $env:APPDATA "FreeCAD\Mod\ABCMexicoFreeCADMCP")
+)
+foreach ($installation in $installations) {
+    $match = [regex]::Match([string]$installation.Version, '^(\d+)\.(\d+)')
+    if ($match.Success) {
+        $versionedRoot = Join-Path $env:APPDATA ("FreeCAD\v{0}-{1}" -f $match.Groups[1].Value, $match.Groups[2].Value)
+        $addonTargets += Join-Path $versionedRoot "Mod\ABCMexicoFreeCADMCP"
+    }
+}
+$addonTargets = @($addonTargets | Select-Object -Unique)
+$missingAddons = @($addonTargets | Where-Object { -not (Test-Path (Join-Path $_ "InitGui.py")) })
+if ($missingAddons.Count -eq 0) {
+    Write-Host ("Complemento FreeCAD: instalado en {0} ubicacion(es)" -f $addonTargets.Count) -ForegroundColor Green
+} else {
+    Write-Warning ("Complemento FreeCAD incompleto; falta en: {0}" -f ($missingAddons -join ', '))
+    $healthy = $false
+}
 
 $freecadConfig = Join-Path $env:APPDATA "FreeCAD\ABCMexicoFreeCADMCP\config.json"
 if (Test-Path $freecadConfig) { Write-Host "Configuracion del puente: encontrada" -ForegroundColor Green }

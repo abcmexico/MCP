@@ -1,0 +1,4 @@
+"""FreeCAD macro entry point for the local MCP bridge."""
+
+import freecad_mcp_bootstrap  # noqa: F401
+

@@ -122,6 +122,20 @@ function Install-FreeCAD([string]$version) {
     Start-Process -FilePath $destination -Verb RunAs -Wait
 }
 
+function Get-AddonTargets([object[]]$installations) {
+    $targets = @(
+        (Join-Path $env:APPDATA "FreeCAD\Mod\ABCMexicoFreeCADMCP")
+    )
+    foreach ($installation in $installations) {
+        $match = [regex]::Match([string]$installation.Version, '^(\d+)\.(\d+)')
+        if ($match.Success) {
+            $versionedRoot = Join-Path $env:APPDATA ("FreeCAD\v{0}-{1}" -f $match.Groups[1].Value, $match.Groups[2].Value)
+            $targets += Join-Path $versionedRoot "Mod\ABCMexicoFreeCADMCP"
+        }
+    }
+    return @($targets | Where-Object { $_ } | Select-Object -Unique)
+}
+
 if ($CheckOnly) {
     & (Join-Path $Root "doctor.ps1")
     exit $LASTEXITCODE
@@ -151,12 +165,18 @@ Invoke-Pip @("-m", "pip", "install", "--upgrade", "setuptools", "wheel", "--defa
 Invoke-Pip @("-m", "pip", "install", "-r", (Join-Path $Root "requirements.txt"), "--default-timeout", "300", "--retries", "8") "Instalando dependencias del MCP"
 Invoke-Pip @("-m", "pip", "install", "--no-deps", "--no-build-isolation", "-e", $Root) "Instalando el MCP"
 
-New-Item -ItemType Directory -Force -Path $AddonTarget,$BridgeConfigDir,$Runtime | Out-Null
-if (Test-Path $AddonTarget) {
-    $old = Join-Path $BridgeConfigDir ("FreeCADMCP-addon-backup-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
-    if (Test-Path (Join-Path $AddonTarget "InitGui.py")) { Copy-Item $AddonTarget $old -Recurse -Force }
+$addonTargets = Get-AddonTargets $installations
+New-Item -ItemType Directory -Force -Path $BridgeConfigDir,$Runtime | Out-Null
+foreach ($addonTarget in $addonTargets) {
+    New-Item -ItemType Directory -Force -Path $addonTarget | Out-Null
+    if (Test-Path (Join-Path $addonTarget "InitGui.py")) {
+        $safeName = ($addonTarget -replace '[^a-zA-Z0-9]+', '_').Trim('_')
+        $old = Join-Path $BridgeConfigDir ("FreeCADMCP-addon-backup-{0}-{1}" -f $safeName, (Get-Date -Format "yyyyMMdd-HHmmss"))
+        Copy-Item $addonTarget $old -Recurse -Force
+    }
+    Copy-Item (Join-Path $AddonSource "*") $addonTarget -Recurse -Force
+    Write-Host "Complemento instalado en: $addonTarget" -ForegroundColor Green
 }
-Copy-Item (Join-Path $AddonSource "*") $AddonTarget -Recurse -Force
 
 $freecadConfig = Join-Path $BridgeConfigDir "config.json"
 if (Test-Path $freecadConfig) {

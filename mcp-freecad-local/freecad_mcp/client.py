@@ -18,6 +18,8 @@ from .config import ADDON_SOURCE_DIR, RUNTIME_DIR, find_freecad
 _HEADLESS_LOCK = threading.Lock()
 _HEADLESS_TIMEOUT_SECONDS = 180
 _HEADLESS_POLL_SECONDS = 0.25
+_VISIBLE_START_TIMEOUT_SECONDS = 90
+_VISIBLE_START_POLL_SECONDS = 0.25
 
 
 class FreeCADClient:
@@ -62,6 +64,15 @@ class FreeCADClient:
             return json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
+
+    @staticmethod
+    def _remove_bridge_metadata() -> None:
+        """Remove metadata only after the bridge has been proven inactive."""
+        path = RUNTIME_DIR / "bridge.json"
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def bridge_status(self) -> dict[str, Any]:
         """Return live bridge status without starting FreeCAD or changing files."""
@@ -145,6 +156,10 @@ class FreeCADClient:
         bridge = self.bridge_status()
         if bridge.get("active"):
             return {**bridge, "started_by_mcp": False}
+        # A previous GUI process may have exited without running its atexit
+        # handler.  Do not let stale metadata block a new managed session.
+        if bridge.get("configured"):
+            self._remove_bridge_metadata()
         process_state = self.freecad_process_state()
         if process_state["running"]:
             raise RuntimeError(
@@ -155,7 +170,24 @@ class FreeCADClient:
                 "de tareas y vuelve a solicitar la operación."
             )
         launched = self._start_gui()
-        metadata = self._wait_for_bridge(expected_pid=launched.pid)
+        try:
+            metadata = self._wait_for_bridge(expected_pid=launched.pid)
+        except Exception as exc:
+            # Only terminate a process that this call started.  This prevents
+            # a failed startup from leaving an untracked hidden FreeCAD
+            # process that blocks the next request.
+            return_code = launched.poll()
+            self._stop_process(launched)
+            self._remove_bridge_metadata()
+            if return_code is not None:
+                raise RuntimeError(
+                    "FreeCAD terminó antes de activar el puente visual "
+                    f"(código de salida {return_code}). Detalle: {exc}"
+                ) from exc
+            raise RuntimeError(
+                "FreeCAD no activó el puente visual dentro del tiempo esperado. "
+                f"El proceso iniciado por el MCP fue detenido de forma segura. Detalle: {exc}"
+            ) from exc
         return {
             "configured": True,
             "active": True,
@@ -279,11 +311,41 @@ class FreeCADClient:
         ADDON_SOURCE_DIR.parent.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["FREECAD_MCP_ROOT"] = str(RUNTIME_DIR.parent)
+        env["FREECAD_MCP_RUNTIME"] = str(RUNTIME_DIR)
+        env["FREECAD_MCP_CONFIG_DIR"] = str(
+            Path(os.environ.get("APPDATA", str(Path.home()))) / "FreeCAD" / "ABCMexicoFreeCADMCP"
+        )
+        env["FREECAD_MCP_GUI_BOOTSTRAP"] = "1"
+        # Keep the GUI independent from the MCP stdio pipes.  Otherwise a
+        # FreeCAD child process can inherit the protocol handles and interfere
+        # with the MCP response or disappear when the server closes.
+        creation_flags = (
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+        )
         return subprocess.Popen(
-            [installation.gui, "--module-path", str(ADDON_SOURCE_DIR.parent)],
-            cwd=str(Path(installation.gui).parent),
+            # FreeCAD's -M option expects the actual module directory (the
+            # folder containing Init.py/InitGui.py), not only its parent Mod
+            # directory. -P also makes the bridge's sibling Python modules
+            # importable when FreeCAD is started outside its normal profile.
+            [
+                installation.gui,
+                "-M",
+                str(ADDON_SOURCE_DIR.parent),
+                "-M",
+                str(ADDON_SOURCE_DIR),
+                "-P",
+                str(ADDON_SOURCE_DIR),
+                str(ADDON_SOURCE_DIR / "freecad_mcp_bootstrap.FCMacro"),
+            ],
+            cwd=str(Path(installation.gui).parent.parent),
             env=env,
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=creation_flags,
         )
 
     @staticmethod
@@ -300,21 +362,35 @@ class FreeCADClient:
             except (OSError, subprocess.TimeoutExpired):
                 pass
 
-    def _wait_for_bridge(self, timeout: float = 30, expected_pid: int | None = None) -> dict[str, Any]:
+    def _wait_for_bridge(
+        self,
+        timeout: float = _VISIBLE_START_TIMEOUT_SECONDS,
+        expected_pid: int | None = None,
+    ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             metadata = self._bridge_metadata()
             if metadata:
-                if expected_pid is not None and int(metadata.get("pid", -1)) != expected_pid:
-                    time.sleep(0.25)
-                    continue
                 try:
-                    with socket.create_connection(("127.0.0.1", int(metadata["port"])), timeout=0.5):
+                    bridge_pid = int(metadata.get("pid", -1))
+                    running_pids = self.freecad_process_state()["pids"]
+                    # FreeCAD may hand off from a launcher PID to a GUI PID.
+                    # Accept the bridge when it belongs to a live FreeCAD
+                    # process, while still rejecting stale metadata.
+                    if expected_pid is not None and bridge_pid != expected_pid and bridge_pid not in running_pids:
+                        time.sleep(_VISIBLE_START_POLL_SECONDS)
+                        continue
+                    status = self.bridge_status()
+                    if status.get("active"):
                         return metadata
-                except OSError:
+                except (OSError, TypeError, ValueError, KeyError):
                     pass
-            time.sleep(0.25)
-        raise RuntimeError("FreeCAD abrió, pero el puente no estuvo disponible a tiempo")
+            time.sleep(_VISIBLE_START_POLL_SECONDS)
+        state = self.freecad_process_state()
+        raise RuntimeError(
+            "FreeCAD abrió, pero el puente no estuvo disponible a tiempo; "
+            f"procesos detectados={state.get('pids', [])}, estado_visible={state.get('visible_pids', [])}"
+        )
 
     @staticmethod
     def _read_response(path: Path) -> dict[str, Any] | None:
@@ -421,6 +497,5 @@ class FreeCADClient:
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
-
 
 
