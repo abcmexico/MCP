@@ -10,7 +10,10 @@ def test_manifest_exposes_general_modeling_entrypoint() -> None:
 
     assert manifest["tool"] == "freecad_create_model"
     assert "bezier" in manifest["supported_operations"]
+    assert "bspline" in manifest["supported_operations"]
+    assert "sweep" in manifest["supported_operations"]
     assert "loft" in manifest["supported_operations"]
+    assert "freecad_render_view" in manifest["services"]["rendering"]["tools"]
     assert manifest["safety"]["arbitrary_python"] is False
 
 
