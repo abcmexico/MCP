@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import ctypes
 import json
 import os
 import socket
@@ -98,6 +99,72 @@ class FreeCADClient:
                 "stale_metadata": True,
             }
 
+    def freecad_process_state(self) -> dict[str, Any]:
+        """Describe FreeCAD processes without starting or stopping anything."""
+        pids = self._running_freecad_pids()
+        visible_pids = self._visible_freecad_pids(pids)
+        return {
+            "running": bool(pids),
+            "pids": pids,
+            "visible": bool(visible_pids),
+            "visible_pids": visible_pids,
+            "hidden_pids": [pid for pid in pids if pid not in visible_pids],
+        }
+
+    @staticmethod
+    def _visible_freecad_pids(pids: list[int]) -> list[int]:
+        if os.name != "nt" or not pids:
+            return []
+        try:
+            user32 = ctypes.windll.user32
+            from ctypes import wintypes
+            visible: set[int] = set()
+            callback_type = ctypes.WINFUNCTYPE(
+                ctypes.c_bool,
+                wintypes.HWND,
+                wintypes.LPARAM,
+            )
+
+            def callback(hwnd: int, _lparam: int) -> bool:
+                process_id = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+                if process_id.value in pids and user32.IsWindowVisible(hwnd):
+                    visible.add(int(process_id.value))
+                return True
+
+            callback_ref = callback_type(callback)
+            user32.EnumWindows(callback_ref, 0)
+            return sorted(visible)
+        except (AttributeError, OSError, TypeError):
+            # If Windows cannot expose window state, keep the conservative
+            # process-only result and never launch a duplicate GUI.
+            return []
+
+    def ensure_visible_session(self) -> dict[str, Any]:
+        """Return an active bridge, starting FreeCAD only when it is closed."""
+        bridge = self.bridge_status()
+        if bridge.get("active"):
+            return {**bridge, "started_by_mcp": False}
+        process_state = self.freecad_process_state()
+        if process_state["running"]:
+            raise RuntimeError(
+                "FreeCAD sigue ejecutándose, aunque no haya una ventana visible, "
+                f"con PID(s) {process_state['pids']}; el puente MCP no responde. "
+                "El MCP no cerrará ese proceso automáticamente porque podría contener "
+                "trabajo no guardado. Cierra ese proceso desde FreeCAD o el Administrador "
+                "de tareas y vuelve a solicitar la operación."
+            )
+        launched = self._start_gui()
+        metadata = self._wait_for_bridge(expected_pid=launched.pid)
+        return {
+            "configured": True,
+            "active": True,
+            "pid": metadata.get("pid"),
+            "port": metadata.get("port"),
+            "started_by_mcp": True,
+            "message": "FreeCAD se inició mediante el MCP y el puente visual está activo.",
+        }
+
     def _execute_bridge(self, operation: str, parameters: dict[str, Any], start_if_missing: bool) -> dict[str, Any]:
         metadata = self._bridge_metadata()
         launched = None
@@ -149,10 +216,12 @@ class FreeCADClient:
         return pids
 
     def _start_gui(self) -> subprocess.Popen[str]:
-        if self._running_freecad_pids():
+        process_state = self.freecad_process_state()
+        if process_state["running"]:
             raise RuntimeError(
-                "FreeCAD ya esta abierto, pero el puente MCP no esta activo. "
-                "Cierra y vuelve a abrir FreeCAD para cargar el complemento; Codex Desktop puede permanecer abierto."
+                "FreeCAD ya está ejecutándose, pero el puente MCP no está activo. "
+                f"PID(s): {process_state['pids']}. Cierra y vuelve a abrir FreeCAD "
+                "para cargar el complemento; Codex Desktop puede permanecer abierto."
             )
         installation = find_freecad()
         if installation is None:
@@ -302,5 +371,6 @@ class FreeCADClient:
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
+
 
 
