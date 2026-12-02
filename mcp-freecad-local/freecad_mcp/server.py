@@ -349,6 +349,35 @@ def freecad_cutting_capabilities() -> str:
 
 
 @mcp.tool(
+    name="freecad_bim_capabilities",
+    description="Devuelve los elementos BIM/arquitectónicos parametrizados que el MCP puede crear y sus límites actuales.",
+)
+def freecad_bim_capabilities() -> str:
+    return _json(
+        {
+            "elements": ["wall", "slab", "beam", "column", "door", "window", "roof", "stairs", "foundation", "room"],
+            "metadata": ["level", "ifc_class", "material", "fire_rating", "room", "part_number"],
+            "limitations": ["No IFC completo", "No detección automática de interferencias", "No cálculo estructural"],
+        }
+    )
+
+
+@mcp.tool(
+    name="freecad_assembly_capabilities",
+    description="Devuelve las capacidades de agrupación y juntas declarativas del MCP para ensamblajes.",
+)
+def freecad_assembly_capabilities() -> str:
+    return _json(
+        {
+            "elements": ["assembly", "joint"],
+            "joint_types": ["fixed", "revolute", "prismatic", "cylindrical", "spherical", "planar"],
+            "features": ["component_groups", "placements", "joint_metadata", "BOM_hierarchy"],
+            "limitations": ["Las juntas no se resuelven cinemáticamente todavía", "No análisis de colisiones automático"],
+        }
+    )
+
+
+@mcp.tool(
     name="freecad_optimize_sheet_layout",
     description=(
         "Optimiza la distribución 2D de piezas rectangulares o poligonales en hojas de "
@@ -779,6 +808,35 @@ def freecad_generate_bom(
     )
     result["files"] = export_bom(result, directories["outputs"], "BOM", formats)
     return _json({"client": client, "project": project, "result": result})
+
+
+@mcp.tool(
+    name="freecad_render_view",
+    description=(
+        "Guarda una imagen PNG o JPG de un documento FreeCAD desde la vista visible, "
+        "con cámara ortográfica, ajuste automático y vista axonométrica, superior, "
+        "frontal, posterior, izquierda o derecha. Requiere confirm=true."
+    ),
+)
+def freecad_render_view(
+    source_path: str = Field(description="Ruta completa al archivo FCStd"),
+    output_path: str = Field(description="Ruta completa de la imagen PNG o JPG"),
+    view: Literal["axonometric", "top", "front", "rear", "left", "right"] = Field(default="axonometric", description="Vista de cámara"),
+    width_px: int = Field(default=1600, gt=0, le=10000, description="Ancho de la imagen"),
+    height_px: int = Field(default=1200, gt=0, le=10000, description="Alto de la imagen"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar la generación de la imagen"),
+) -> str:
+    if not confirm:
+        return _confirmation(
+            "renderizar vista FreeCAD",
+            "working_copy",
+            {"source_path": source_path, "output_path": output_path, "view": view, "width_px": width_px, "height_px": height_px},
+        ) or ""
+    result = _client("visible").execute(
+        "render_view",
+        {"source_path": source_path, "output_path": output_path, "view": view, "width_px": width_px, "height_px": height_px},
+    )
+    return _json(result)
 
 
 @mcp.tool(
