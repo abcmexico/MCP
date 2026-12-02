@@ -16,6 +16,16 @@ CAPABILITY_VERSION = "0.1"
 MAX_PLAN_BYTES = 1_000_000
 MAX_COMPONENTS = 2_000
 
+SERVICE_CAPABILITIES: dict[str, dict[str, Any]] = {
+    "sheet_cutting": {
+        "tools": ["freecad_optimize_sheet_layout"],
+        "formats": ["dxf", "svg", "csv", "json"],
+        "optional_formats": ["dwg"],
+        "features": ["kerf", "margin", "spacing", "rotation", "grain_lock", "utilization"],
+        "algorithm": "deterministic bottom-left envelope heuristic; not a global optimum",
+    },
+}
+
 
 CAPABILITIES: dict[str, dict[str, Any]] = {
     "primitives": {
@@ -76,6 +86,7 @@ def capability_manifest() -> dict[str, Any]:
         ),
         "supported_operations": sorted(SUPPORTED_KINDS),
         "groups": CAPABILITIES,
+        "services": SERVICE_CAPABILITIES,
         "limits": {
             "max_plan_bytes": MAX_PLAN_BYTES,
             "max_components": MAX_COMPONENTS,
