@@ -60,3 +60,20 @@ uniones, chapa, cordones de soldadura, patrones arquitectónicos y bibliotecas
 de componentes. Hasta que se implementen, deben aparecer como futuras y no como
 capacidades disponibles.
 
+## Optimización de corte en hojas
+
+Para MDF, madera o lámina, consultar freecad_cutting_capabilities y usar
+freecad_optimize_sheet_layout. La entrada define las dimensiones de la hoja,
+material, espesor, margen, separación, kerf y piezas. Cada pieza puede ser un
+rectángulo o un outline poligonal; también puede indicar cantidad, rotación y
+veta.
+
+La salida genera DXF, SVG, CSV y JSON. El algoritmo actual es una heurística
+determinista de colocación bottom-left basada en envolventes; no es una prueba
+de óptimo global. El resultado debe validarse con la máquina, la herramienta,
+la dirección de la veta, puentes/tabs y el proveedor.
+
+DWG es opcional: solamente se crea si la instalación tiene un conversor
+compatible configurado. Si no existe, el MCP conserva DXF como salida
+interoperable y lo informa explícitamente.
+
