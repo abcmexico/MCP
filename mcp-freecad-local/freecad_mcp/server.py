@@ -7,13 +7,14 @@ import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
 from .client import FreeCADClient
 from .bom_exports import export_bom
+from .capabilities import capability_manifest, validate_model_plan
 from .config import MCP_RELEASE, FREECAD_DOWNLOAD_PAGE, PACKAGE_ROOT, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
 from .projects import backup_file, ensure_project, prepare_working_copy
 
@@ -26,8 +27,9 @@ mcp = FastMCP(
         "confirm=true y trabajan sobre una copia por defecto. Las operaciones que crean, muestran "
         "o exportan un modelo usan FreeCAD visible por defecto y se detienen si el puente no está activo; "
         "headless solo se usa cuando el usuario lo solicita explícitamente. No ejecutes código Python "
-        "arbitrario ni uses control externo de la computadora. Cuando el usuario pida un soporte en L, "
-        "mostrarlo y generar su BOM, usa freecad_create_l_bracket_workflow. Si FreeCAD está cerrado, "
+        "arbitrario ni uses control externo de la computadora. Para modelos generales consulta "
+        "freecad_capabilities y compón el resultado con freecad_create_model; los flujos especializados "
+        "son atajos y no limitan las capacidades generales. Si FreeCAD está cerrado, "
         "esa herramienta puede iniciarlo mediante freecad_start_visible_session; si hay un proceso "
         "oculto o abierto sin puente, informa el PID y no lo cierres sin autorización."
     ),
@@ -313,6 +315,80 @@ def freecad_inspect_document(
     execution_mode: Literal["auto", "visible", "headless"] = Field(default="auto", description="Modo de ejecucion"),
 ) -> str:
     return _json(_client(execution_mode).execute("inspect_document", {"source_path": source_path}))
+
+
+@mcp.tool(
+    name="freecad_capabilities",
+    description=(
+        "Devuelve el registro vigente de capacidades de modelado declarativo del MCP. "
+        "Usala antes de planear un modelo nuevo; no limita la solicitud a ejemplos "
+        "como soportes, cajas o cilindros."
+    ),
+)
+def freecad_capabilities() -> str:
+    return _json(capability_manifest())
+
+
+@mcp.tool(
+    name="freecad_create_model",
+    description=(
+        "Crea un modelo FreeCAD a partir de un plan declarativo de componentes. "
+        "Permite combinar primitivas, perfiles, extrusiones, revoluciones, lofts, "
+        "booleanas, transformaciones, patrones, acabados, grupos, colores y metadatos. "
+        "Es la herramienta general para robots, vehiculos, arquitectura, insectos, "
+        "esculturas y otros modelos; no ejecuta Python arbitrario. Requiere confirm=true "
+        "y usa FreeCAD visible por defecto."
+    ),
+)
+def freecad_create_model(
+    model_plan: dict[str, Any] = Field(description="Plan JSON de componentes y operaciones; consulta freecad_capabilities"),
+    name: str | None = Field(default=None, description="Nombre del documento; si se omite usa el del plan"),
+    source_path: str | None = Field(default=None, description="Archivo FCStd de origen, si se trabaja sobre una copia"),
+    client: str | None = Field(default=None, description="Cliente para la copia o documento de trabajo"),
+    project: str | None = Field(default=None, description="Proyecto para la copia o documento de trabajo"),
+    target_mode: Literal["working_copy", "new_document", "original"] = Field(default="new_document", description="Destino del modelo"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo; visible conserva la politica de puente activo"),
+    show: bool = Field(default=True, description="Abre y ajusta la vista cuando se usa modo visible"),
+    confirm: bool = Field(default=False, description="Debe ser true despues de confirmar la escritura"),
+) -> str:
+    normalized = validate_model_plan(model_plan)
+    if name:
+        normalized["name"] = name
+    model_name = str(normalized.get("name", "FreeCADModel"))
+    summary = {
+        "model_name": model_name,
+        "component_count": len(normalized["components"]),
+        "operations": sorted({str(component.get("kind", component.get("type"))) for component in normalized["components"]}),
+        "target_mode": target_mode,
+    }
+    if not confirm:
+        return _confirmation("crear modelo declarativo", target_mode, summary) or ""
+    target, details = _target_parameters(
+        source_path=source_path,
+        client=client,
+        project=project,
+        target_mode=target_mode,
+        confirm=confirm,
+        default_name=model_name,
+    )
+    target["model_plan"] = normalized
+    client_runtime = _client(execution_mode)
+    if execution_mode == "visible":
+        client_runtime.ensure_visible_session()
+    result = client_runtime.execute("create_model", target)
+    shown = None
+    document_path = result.get("document") if isinstance(result, dict) else None
+    if show and execution_mode == "visible" and document_path:
+        shown = client_runtime.execute("open_document", {"source_path": document_path})
+    return _json(
+        {
+            "operation": "create_model",
+            "target": details,
+            "capability_version": capability_manifest()["capability_version"],
+            "result": result,
+            "shown": shown,
+        }
+    )
 
 
 @mcp.tool(
