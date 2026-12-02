@@ -15,6 +15,7 @@ from pydantic import Field
 from .client import FreeCADClient
 from .bom_exports import export_bom
 from .capabilities import capability_manifest, validate_model_plan
+from .cutting import converter_status, optimize_sheet_layout, write_csv, write_dxf, write_json, write_svg
 from .config import MCP_RELEASE, FREECAD_DOWNLOAD_PAGE, PACKAGE_ROOT, REFERENCE_FREECAD_VERSION, find_freecad, find_freecad_installations, project_directories
 from .projects import backup_file, ensure_project, prepare_working_copy
 
@@ -327,6 +328,76 @@ def freecad_inspect_document(
 )
 def freecad_capabilities() -> str:
     return _json(capability_manifest())
+
+
+@mcp.tool(
+    name="freecad_cutting_capabilities",
+    description=(
+        "Devuelve las capacidades de optimizacion 2D para corte en hojas de MDF, "
+        "madera o lamina, incluyendo formatos disponibles y estado del conversor DWG."
+    ),
+)
+def freecad_cutting_capabilities() -> str:
+    manifest = capability_manifest()
+    return _json(
+        {
+            "service": manifest["services"]["sheet_cutting"],
+            "dwg_converter": converter_status(),
+            "note": "El nesting es heurístico y requiere validación de máquina, material y herramienta.",
+        }
+    )
+
+
+@mcp.tool(
+    name="freecad_optimize_sheet_layout",
+    description=(
+        "Optimiza la distribución 2D de piezas rectangulares o poligonales en hojas de "
+        "MDF, madera o lamina. Considera kerf, márgenes, separación, rotación y veta; "
+        "genera DXF, SVG, CSV y JSON. DWG solo se genera si existe un conversor compatible. "
+        "Requiere confirm=true y cliente/proyecto para conservar los resultados."
+    ),
+)
+def freecad_optimize_sheet_layout(
+    sheet: dict[str, Any] = Field(description="Hoja: width_mm, height_mm, margin_mm, spacing_mm, kerf_mm, material y grain_axis"),
+    parts: list[dict[str, Any]] = Field(description="Piezas: id, width_mm/height_mm u outline, quantity, rotatable y grain"),
+    client: str = Field(description="Cliente para separar los resultados"),
+    project: str = Field(description="Proyecto para separar los resultados"),
+    name: str = Field(default="CutPlan", description="Nombre base de los archivos"),
+    formats: list[Literal["dxf", "svg", "csv", "json", "dwg"]] = Field(default=["dxf", "svg", "csv", "json"], description="Formatos de salida"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar la generación de archivos"),
+) -> str:
+    summary = {
+        "service": "sheet_cutting",
+        "client": client,
+        "project": project,
+        "name": name,
+        "formats": formats,
+        "parts": len(parts),
+        "dwg_converter": converter_status(),
+    }
+    if not confirm:
+        return _confirmation("optimizar distribución de corte y generar archivos", "new_document", summary) or ""
+    layout = optimize_sheet_layout({"name": name, "sheet": sheet, "parts": parts})
+    directories = ensure_project(client, project)
+    safe_name = "".join(char if char.isalnum() or char in "_-" else "_" for char in name) or "CutPlan"
+    outputs: dict[str, str] = {}
+    for output_format in formats:
+        target = directories["outputs"] / f"{safe_name}.{output_format}"
+        if output_format == "dxf":
+            outputs["dxf"] = write_dxf(layout, target)
+        elif output_format == "svg":
+            outputs["svg"] = write_svg(layout, target)
+        elif output_format == "csv":
+            outputs["csv"] = write_csv(layout, target)
+        elif output_format == "json":
+            outputs["json"] = write_json(layout, target)
+        elif output_format == "dwg":
+            outputs["dwg"] = {
+                "created": False,
+                "reason": "DWG requiere un conversor compatible; no se creó un archivo con extensión DWG.",
+                "converter": converter_status(),
+            }
+    return _json({"ok": True, "layout": layout, "files": outputs})
 
 
 @mcp.tool(
