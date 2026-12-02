@@ -23,8 +23,12 @@ mcp = FastMCP(
     instructions=(
         "MCP local para FreeCAD en Windows. Usa primero freecad_health_check cuando "
         "haya dudas sobre la instalación. Las operaciones de escritura requieren "
-        "confirm=true y trabajan sobre una copia por defecto. Las creaciones usan FreeCADCmd por defecto; "
-        "usa freecad_open_document para mostrar el archivo en FreeCAD. No ejecutes código Python arbitrario ni uses control externo de la computadora."
+        "confirm=true y trabajan sobre una copia por defecto. Las operaciones que crean, muestran "
+        "o exportan un modelo usan FreeCAD visible por defecto y se detienen si el puente no está activo; "
+        "headless solo se usa cuando el usuario lo solicita explícitamente. No ejecutes código Python "
+        "arbitrario ni uses control externo de la computadora. Cuando el usuario pida un soporte en L, "
+        "mostrarlo y generar su BOM, usa freecad_create_l_bracket_workflow para ejecutar todo el flujo "
+        "dentro de FreeCAD y devolver un mensaje claro si alguna etapa falla."
     ),
 )
 
@@ -137,7 +141,7 @@ def freecad_health_check() -> str:
     name="freecad_open_document",
     description=(
         "Abre y muestra un archivo FCStd en FreeCAD mediante el puente MCP. "
-        "Usala despues de crear y validar el modelo en modo headless; no uses Chrome ni control manual de la computadora. "
+        "Usala para mostrar un documento validado mediante el puente MCP; no uses Chrome ni control manual de la computadora. "
         "Si FreeCAD esta abierto sin el puente, solicita reiniciarlo en lugar de abrir otra ventana."
     ),
 )
@@ -247,7 +251,7 @@ def freecad_create_box(
     client: str | None = Field(default=None, description="Cliente para la copia de trabajo"),
     project: str | None = Field(default=None, description="Proyecto para la copia de trabajo"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; headless evita abrir ventanas durante la creacion"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo de ejecucion; visible usa FreeCAD abierto. Usa headless solo si el usuario lo solicita"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar la operación"),
 ) -> str:
     if not confirm:
@@ -273,7 +277,7 @@ def freecad_create_cylinder(
     client: str | None = Field(default=None, description="Cliente"),
     project: str | None = Field(default=None, description="Proyecto"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="working_copy", description="Destino"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; headless evita abrir ventanas durante la creacion"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo de ejecucion; visible usa FreeCAD abierto. Usa headless solo si el usuario lo solicita"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
 ) -> str:
     if not confirm:
@@ -288,7 +292,8 @@ def freecad_create_cylinder(
     name="freecad_create_l_bracket",
     description=(
         "Crea un soporte en L validado con placa base, placa vertical y dos perforaciones. "
-        "Usa milimetros, requiere confirm=true y crea un documento nuevo o una copia de trabajo."
+        "Usa milimetros, requiere confirm=true y ejecuta dentro de FreeCAD visible por defecto. "
+        "Si el puente no esta activo, se detiene antes de crear archivos y explica como corregirlo."
     ),
 )
 def freecad_create_l_bracket(
@@ -303,8 +308,11 @@ def freecad_create_l_bracket(
     source_path: str | None = Field(default=None, description="Archivo FCStd de origen, si se trabaja sobre una copia"),
     client: str | None = Field(default=None, description="Cliente para separar el proyecto"),
     project: str | None = Field(default=None, description="Proyecto para separar el trabajo"),
+    material: str | None = Field(default=None, description="Material para la BOM"),
+    currency: str | None = Field(default=None, description="Moneda del costo: MXN, COP o USD"),
+    unit_cost: float | None = Field(default=None, ge=0, description="Costo unitario opcional"),
     target_mode: Literal["working_copy", "new_document", "original"] = Field(default="new_document", description="Destino del modelo"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo de ejecucion; usa freecad_open_document despues de validar"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo de ejecucion; visible usa FreeCAD y no hace fallback silencioso a headless"),
     confirm: bool = Field(default=False, description="Debe ser true despues de confirmar la operacion"),
 ) -> str:
     if not confirm:
@@ -334,8 +342,144 @@ def freecad_create_l_bracket(
     )
     if hole_y_mm is not None:
         target["hole_y_mm"] = hole_y_mm
+    if material is not None:
+        target["material"] = material
+    if currency is not None:
+        target["currency"] = currency
+    if unit_cost is not None:
+        target["unit_cost"] = unit_cost
     result = _client(execution_mode).execute("create_l_bracket", target)
     return _json({"operation": "create_l_bracket", "target": details, "result": result})
+
+
+@mcp.tool(
+    name="freecad_create_l_bracket_workflow",
+    description=(
+        "Flujo completo para la aceptación de un soporte en L: comprueba el puente visible, "
+        "crea el modelo dentro de FreeCAD, lo guarda en una copia de cliente/proyecto, "
+        "lo valida, lo muestra y genera la BOM en Excel, CSV y Markdown. "
+        "Usa esta herramienta cuando el usuario pida crear y mostrar un soporte en L con BOM. "
+        "No inicia una creación headless ni reintenta automáticamente después de un timeout. "
+        "Requiere confirm=true."
+    ),
+)
+def freecad_create_l_bracket_workflow(
+    client: str = Field(description="Cliente para separar el trabajo"),
+    project: str = Field(description="Proyecto para separar el trabajo"),
+    base_length_mm: float = Field(default=80, gt=0, description="Largo de la base y la placa vertical"),
+    base_depth_mm: float = Field(default=50, gt=0, description="Fondo de la placa base"),
+    plate_thickness_mm: float = Field(default=5, gt=0, description="Espesor de las placas"),
+    vertical_height_mm: float = Field(default=50, gt=0, description="Altura de la placa vertical"),
+    hole_diameter_mm: float = Field(default=6, gt=0, description="Diámetro de las perforaciones"),
+    hole_spacing_mm: float = Field(default=40, gt=0, description="Distancia entre centros"),
+    hole_y_mm: float | None = Field(default=None, description="Posición de los centros desde el frente"),
+    name: str = Field(default="SoporteL", description="Nombre técnico del modelo"),
+    material: str | None = Field(default=None, description="Material de la pieza"),
+    currency: str | None = Field(default=None, description="Moneda del costo: MXN, COP o USD"),
+    unit_cost: float | None = Field(default=None, ge=0, description="Costo unitario opcional"),
+    confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
+) -> str:
+    details = {
+        "client": client,
+        "project": project,
+        "operation": "crear, validar, mostrar y generar BOM de un soporte en L",
+        "execution_mode": "visible",
+        "outputs": ["FCStd", "xlsx", "csv", "md"],
+    }
+    if not confirm:
+        return _confirmation("crear soporte en L y generar BOM", "new_document", details) or ""
+
+    health = FreeCADClient("auto").bridge_status()
+    if not health.get("active"):
+        return _json(
+            {
+                "ok": False,
+                "blocked": True,
+                "stage": "visible_preflight",
+                "no_files_created": True,
+                "message": (
+                    "No se inició la creación porque el puente visible de FreeCAD no está activo. "
+                    "El MCP no creó modelo ni BOM."
+                ),
+                "bridge": health,
+                "next_action": (
+                    "Cierra todas las ventanas de FreeCAD, abre FreeCAD nuevamente y ejecuta "
+                    "freecad_health_check. Cuando bridge_active sea true, vuelve a solicitar el flujo."
+                ),
+            }
+        )
+
+    target, target_details = _target_parameters(
+        source_path=None,
+        client=client,
+        project=project,
+        target_mode="new_document",
+        confirm=True,
+        default_name=name,
+    )
+    target.update(
+        {
+            "base_length_mm": base_length_mm,
+            "base_depth_mm": base_depth_mm,
+            "plate_thickness_mm": plate_thickness_mm,
+            "vertical_height_mm": vertical_height_mm,
+            "hole_diameter_mm": hole_diameter_mm,
+            "hole_spacing_mm": hole_spacing_mm,
+            "name": name,
+        }
+    )
+    if hole_y_mm is not None:
+        target["hole_y_mm"] = hole_y_mm
+    if material is not None:
+        target["material"] = material
+    if currency is not None:
+        target["currency"] = currency
+    if unit_cost is not None:
+        target["unit_cost"] = unit_cost
+
+    try:
+        visible = _client("visible")
+        created = visible.execute("create_l_bracket", target)
+        source_path = created.get("document")
+        if not source_path:
+            raise RuntimeError("FreeCAD creó una respuesta sin ruta verificable del documento")
+        shown = visible.execute("open_document", {"source_path": source_path})
+        inspected = visible.execute("inspect_document", {"source_path": source_path})
+        directories = ensure_project(client, project)
+        catalog_path = str(directories["catalogs"] / "materials.csv")
+        bom = visible.execute(
+            "generate_bom",
+            {"source_path": source_path, "catalog_path": catalog_path},
+        )
+        files = export_bom(bom, directories["outputs"], "BOM", ["xlsx", "csv", "md"])
+        return _json(
+            {
+                "ok": True,
+                "workflow": "freecad_create_l_bracket_workflow",
+                "execution_mode": "visible",
+                "target": target_details,
+                "document": source_path,
+                "created": created,
+                "shown": shown,
+                "inspection": inspected,
+                "bom": bom,
+                "files": files,
+            }
+        )
+    except Exception as exc:
+        return _json(
+            {
+                "ok": False,
+                "stage": "visible_workflow",
+                "message": "El flujo visible de FreeCAD falló antes de completar todos los resultados.",
+                "error": str(exc),
+                "target": target_details,
+                "next_action": (
+                    "No repitas automáticamente una escritura. Conserva el mensaje, revisa el estado "
+                    "del documento en FreeCAD y solicita un diagnóstico antes de reintentar."
+                ),
+            }
+        )
 
 
 @mcp.tool(
@@ -382,7 +526,7 @@ def freecad_measure_document(
     description=(
         "Genera BOM jerárquico y plano desde un FCStd, con materiales, cantidades, peso, "
         "volumen, densidad, costo unitario, moneda y costo total. Produce Excel, CSV y Markdown. "
-        "Es de solo lectura sobre el CAD original."
+        "Es de solo lectura sobre el CAD original y usa FreeCAD visible por defecto."
     ),
 )
 def freecad_generate_bom(
@@ -390,7 +534,7 @@ def freecad_generate_bom(
     client: str = Field(description="Cliente para separar el proyecto"),
     project: str = Field(description="Proyecto"),
     formats: list[Literal["xlsx", "csv", "md"]] = Field(default=["xlsx", "csv", "md"], description="Formatos de salida"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo; visible usa el puente de FreeCAD"),
     catalog_path: str | None = Field(default=None, description="Catálogo CSV; si se omite usa el del proyecto"),
 ) -> str:
     directories = ensure_project(client, project)
@@ -418,7 +562,7 @@ def freecad_export_document(
     source_path: str = Field(description="Ruta del FCStd"),
     output_path: str = Field(description="Ruta de salida"),
     format: Literal["stp", "step", "iges", "igs", "stl", "obj", "brep"] = Field(description="Formato"),
-    execution_mode: Literal["auto", "visible", "headless"] = Field(default="headless", description="Modo"),
+    execution_mode: Literal["auto", "visible", "headless"] = Field(default="visible", description="Modo; visible usa el puente de FreeCAD"),
     confirm: bool = Field(default=False, description="Debe ser true después de confirmar"),
 ) -> str:
     if not confirm:
@@ -433,4 +577,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
