@@ -165,6 +165,56 @@ class FreeCADClient:
             "message": "FreeCAD se inició mediante el MCP y el puente visual está activo.",
         }
 
+    def reset_stale_session(self) -> dict[str, Any]:
+        """Stop only hidden FreeCAD processes after explicit user confirmation."""
+        bridge = self.bridge_status()
+        if bridge.get("active"):
+            raise RuntimeError(
+                "El puente visual está activo; no se cerrará la sesión de FreeCAD."
+            )
+        state = self.freecad_process_state()
+        if state["visible"]:
+            raise RuntimeError(
+                "Hay una ventana visible de FreeCAD. Ciérrala desde FreeCAD para "
+                "evitar perder trabajo no guardado."
+            )
+        if not state["pids"]:
+            return {
+                "terminated": [],
+                "remaining": [],
+                "message": "No se encontró un proceso oculto de FreeCAD.",
+            }
+        if os.name != "nt":
+            raise RuntimeError("La recuperación automática de procesos solo está disponible en Windows.")
+        terminated: list[int] = []
+        failures: dict[int, str] = {}
+        for pid in state["pids"]:
+            try:
+                result = subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if result.returncode == 0:
+                    terminated.append(pid)
+                else:
+                    failures[pid] = (result.stderr or result.stdout or "taskkill falló").strip()
+            except (OSError, subprocess.SubprocessError) as exc:
+                failures[pid] = str(exc)
+        remaining = self.freecad_process_state()["pids"]
+        if failures or remaining:
+            raise RuntimeError(
+                f"No se pudieron limpiar todos los procesos ocultos. "
+                f"terminados={terminated}, fallos={failures}, restantes={remaining}"
+            )
+        return {
+            "terminated": terminated,
+            "remaining": [],
+            "message": "Se limpiaron los procesos ocultos de FreeCAD. Ya se puede iniciar una sesión visible.",
+        }
+
     def _execute_bridge(self, operation: str, parameters: dict[str, Any], start_if_missing: bool) -> dict[str, Any]:
         metadata = self._bridge_metadata()
         launched = None
