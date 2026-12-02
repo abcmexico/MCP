@@ -139,7 +139,7 @@ Lo importante es que aparezcan `encontrado`, `OK`, `instalado` y `encontrada` en
 En una conversacion nueva de Codex solicita:
 
     Usa exclusivamente el servidor MCP llamado `freecad`, correspondiente al paquete local `mcp-freecad-local`. No uses otro MCP de FreeCAD ni control externo de la computadora.
-    Ejecuta primero `freecad_health_check`. Si FreeCAD esta cerrado y `bridge_active` es false, usa `freecad_start_visible_session` para iniciarlo mediante el MCP. Si existe un proceso de FreeCAD sin puente, detente, informa el PID y explica la correccion. No hagas fallback silencioso a `FreeCADCmd`.
+    Ejecuta primero `freecad_health_check`. Si FreeCAD esta cerrado y `bridge_active` es false, usa `freecad_start_visible_session` para iniciarlo mediante el MCP. Si existe un proceso oculto de FreeCAD sin puente, informa el PID, pide confirmacion y usa `freecad_reset_stale_session`; no lo cierres sin autorizacion. No hagas fallback silencioso a `FreeCADCmd`.
     Después usa el flujo `freecad_create_l_bracket_workflow` para crear dentro de FreeCAD un soporte en L con una placa base, una placa vertical y dos perforaciones.
     Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muéstralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
     Antes de cualquier escritura pide confirmación. Si falla una etapa, informa la etapa, el error, si se creó algún archivo y la acción siguiente. No reintentes automáticamente una escritura.
