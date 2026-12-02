@@ -1,4 +1,4 @@
 """Servidor MCP local para FreeCAD."""
 
-__version__ = "1.36.0"
+__version__ = "1.38.0"
 
