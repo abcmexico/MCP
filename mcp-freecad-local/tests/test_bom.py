@@ -4,7 +4,7 @@ import sys
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "freecad_addon" / "FreeCADMCP"))
+sys.path.insert(0, str(Path(__file__).parents[1] / "freecad_addon" / "ABCMexicoFreeCADMCP"))
 
 from bom import export_bom, generate_bom  # noqa: E402
 
@@ -79,4 +79,5 @@ def test_bom_exports_csv_markdown_and_xlsx():
     assert all(Path(path).exists() for path in files.values())
     assert "Número de parte" in (tmp_path / "BOM.csv").read_text(encoding="utf-8-sig")
     assert "BOM" in (tmp_path / "BOM.md").read_text(encoding="utf-8")
+
 
