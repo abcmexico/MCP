@@ -27,8 +27,9 @@ mcp = FastMCP(
         "o exportan un modelo usan FreeCAD visible por defecto y se detienen si el puente no está activo; "
         "headless solo se usa cuando el usuario lo solicita explícitamente. No ejecutes código Python "
         "arbitrario ni uses control externo de la computadora. Cuando el usuario pida un soporte en L, "
-        "mostrarlo y generar su BOM, usa freecad_create_l_bracket_workflow para ejecutar todo el flujo "
-        "dentro de FreeCAD y devolver un mensaje claro si alguna etapa falla."
+        "mostrarlo y generar su BOM, usa freecad_create_l_bracket_workflow. Si FreeCAD está cerrado, "
+        "esa herramienta puede iniciarlo mediante freecad_start_visible_session; si hay un proceso "
+        "oculto o abierto sin puente, informa el PID y no lo cierres sin autorización."
     ),
 )
 
@@ -108,7 +109,23 @@ def _target_parameters(
 def freecad_health_check() -> str:
     installations = find_freecad_installations()
     selected = find_freecad()
-    bridge_status = FreeCADClient("auto").bridge_status()
+    client = FreeCADClient("auto")
+    bridge_status = client.bridge_status()
+    process_state = client.freecad_process_state()
+    if selected and bridge_status.get("active"):
+        message = "FreeCAD encontrado y el puente visual está activo."
+    elif selected and process_state.get("running"):
+        message = (
+            "FreeCAD está ejecutándose, pero el puente visual no responde. "
+            "Si la ventana no está visible, existe un proceso oculto; revisa el PID antes de reintentar."
+        )
+    elif selected:
+        message = (
+            "FreeCAD está instalado y cerrado. Usa freecad_start_visible_session o el flujo "
+            "de creación visible para iniciarlo mediante el MCP."
+        )
+    else:
+        message = "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta."
     return _json(
         {
             "ok": bool(selected),
@@ -125,16 +142,39 @@ def freecad_health_check() -> str:
             "selected": selected.as_dict() if selected else None,
             "bridge": bridge_status,
             "bridge_active": bridge_status.get("active", False),
+            "process_state": process_state,
             "runtime_dir": str(Path(__file__).resolve().parents[1] / "runtime"),
-            "message": (
-                "FreeCAD encontrado; el puente visual esta activo."
-                if selected and bridge_status.get("active")
-                else "FreeCAD encontrado, pero el puente visual no esta activo; cierra y vuelve a abrir FreeCAD."
-                if selected
-                else "FreeCAD no fue encontrado; ejecuta setup.ps1 o revisa la ruta."
-            ),
+            "message": message,
         }
     )
+
+
+@mcp.tool(
+    name="freecad_start_visible_session",
+    description=(
+        "Inicia FreeCAD mediante el MCP si está cerrado y espera a que el puente visual responda. "
+        "No abre una segunda ventana si ya existe un proceso. Si detecta FreeCAD abierto u oculto "
+        "sin puente, devuelve el PID y explica cómo corregirlo sin cerrarlo automáticamente."
+    ),
+)
+def freecad_start_visible_session() -> str:
+    client = FreeCADClient("visible")
+    try:
+        return _json({"ok": True, "session": client.ensure_visible_session()})
+    except Exception as exc:
+        return _json(
+            {
+                "ok": False,
+                "stage": "start_visible_session",
+                "message": "No se pudo preparar una sesión visible de FreeCAD.",
+                "error": str(exc),
+                "process_state": client.freecad_process_state(),
+                "next_action": (
+                    "Si existe un PID de FreeCAD sin puente, conserva el trabajo y cierra esa sesión "
+                    "desde FreeCAD o el Administrador de tareas antes de volver a intentarlo."
+                ),
+            }
+        )
 
 
 @mcp.tool(
@@ -389,22 +429,24 @@ def freecad_create_l_bracket_workflow(
     if not confirm:
         return _confirmation("crear soporte en L y generar BOM", "new_document", details) or ""
 
-    health = FreeCADClient("auto").bridge_status()
-    if not health.get("active"):
+    visible = FreeCADClient("visible")
+    try:
+        session = visible.ensure_visible_session()
+    except Exception as exc:
         return _json(
             {
                 "ok": False,
-                "blocked": True,
-                "stage": "visible_preflight",
+                "stage": "visible_session",
                 "no_files_created": True,
                 "message": (
-                    "No se inició la creación porque el puente visible de FreeCAD no está activo. "
-                    "El MCP no creó modelo ni BOM."
+                    "No se inició la creación porque el MCP no pudo preparar una sesión visible de FreeCAD. "
+                    "No se creó modelo ni BOM."
                 ),
-                "bridge": health,
+                "error": str(exc),
+                "process_state": visible.freecad_process_state(),
                 "next_action": (
-                    "Cierra todas las ventanas de FreeCAD, abre FreeCAD nuevamente y ejecuta "
-                    "freecad_health_check. Cuando bridge_active sea true, vuelve a solicitar el flujo."
+                    "Revisa el PID indicado, cierra o reinicia la sesión de FreeCAD si corresponde "
+                    "y vuelve a solicitar el flujo. No se hizo un fallback headless."
                 ),
             }
         )
@@ -438,7 +480,6 @@ def freecad_create_l_bracket_workflow(
         target["unit_cost"] = unit_cost
 
     try:
-        visible = _client("visible")
         created = visible.execute("create_l_bracket", target)
         source_path = created.get("document")
         if not source_path:
@@ -457,6 +498,7 @@ def freecad_create_l_bracket_workflow(
                 "ok": True,
                 "workflow": "freecad_create_l_bracket_workflow",
                 "execution_mode": "visible",
+                "session": session,
                 "target": target_details,
                 "document": source_path,
                 "created": created,
@@ -577,5 +619,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
 
