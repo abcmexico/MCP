@@ -2,10 +2,12 @@
 
 Este repositorio organiza MCP locales por aplicacion.
 
-## Estandar y plantilla reutilizables
+## Principio de diseño
 
-- [Estándar de robustez para MCP locales](ESTANDAR-ROBUSTEZ-MCP.md): contrato universal de instalación, actualización, readiness, procesos, recuperación y aceptación.
-- [Plantilla de MCP local para principiantes](PLANTILLA-MCP-PRINCIPIANTES.md): guía reusable para cualquier MCP, con perfiles opcionales para RStudio, FreeCAD/CAD y otras integraciones.
+Un MCP debe exponer las capacidades de la aplicación integrada y no limitar a Codex a una lista cerrada de ejemplos. La frontera es la seguridad: trabajar sobre una copia o documento nuevo, pedir confirmación antes de escribir, conservar resultados verificables y bloquear acciones irreversibles.
+
+- [Estándar de robustez para MCP locales](ESTANDAR-ROBUSTEZ-MCP.md)
+- [Plantilla de MCP local para principiantes](PLANTILLA-MCP-PRINCIPIANTES.md)
 
 ## MCP disponible
 

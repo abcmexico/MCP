@@ -1,6 +1,6 @@
 # Estándar de robustez para MCP locales
 
-Versión del estándar: 1.5
+Versión del estándar: 1.6
 Fecha de consolidación: 2026-12-01
 Caso de referencia: `mcp-freecad-local`
 Alcance: cualquier MCP local; FreeCAD es únicamente el caso de referencia.
@@ -49,6 +49,36 @@ Un MCP sin aplicación externa puede marcar `integration_active` como
 debe documentar su propio criterio de disponibilidad bajo un perfil de
 integración. Las secciones específicas no pueden convertir una dependencia
 opcional en requisito universal.
+
+## Principio de libertad operativa
+
+Un MCP es un adaptador de capacidades de la aplicación, no un catálogo cerrado
+de ejemplos. No debe limitar a Codex a las operaciones que el autor haya
+demostrado en un caso anterior, como cajas, cilindros o soportes en L.
+
+El diseño debe permitir, según las capacidades reales de la aplicación:
+
+- componer operaciones nativas con parámetros tipados;
+- usar geometría, curvas, transformaciones, propiedades visuales, materiales,
+  componentes y vistas cuando la aplicación los soporte;
+- recibir una descripción nueva del usuario sin exigir que exista una
+  herramienta con el nombre exacto de esa pieza;
+- informar con precisión qué capacidad falta, sin fabricar un resultado que no
+  representa la solicitud;
+- mantener visible la diferencia entre una limitación de seguridad y una
+  limitación accidental del adaptador.
+
+La libertad operativa no autoriza acciones irreversibles. El MCP debe bloquear
+o exigir confirmación explícita para borrar, sobrescribir un original, cerrar
+documentos con trabajo no guardado, ejecutar procesos externos, escribir fuera
+del destino autorizado o modificar configuración del sistema. La capacidad
+normal debe ejercerse sobre una copia o documento nuevo, con rutas y resultados
+verificables.
+
+Las descripciones de las herramientas deben explicar estas fronteras, no
+restringirlas a un ejemplo comercial. Si existe una superficie de scripting de
+la aplicación, debe estar controlada por el MCP, con destino administrado,
+registro, validación y confirmación; no debe convertirse en shell arbitraria.
 
 ## Regla operativa: la prueba debe recorrer el camino del cliente
 
@@ -398,6 +428,8 @@ ciclo universal siguiente:
 [ ] actualización: respaldo verificable, diagnóstico y reinicio indicado
 [ ] logs: etapa, operación, identificador y ruta de evidencia
 [ ] privacidad: sin secretos, credenciales ni datos de cliente en GitHub
+[ ] libertad: una solicitud fuera de los ejemplos usa capacidades disponibles
+[ ] seguridad: la libertad no permite borrar, sobrescribir o actuar fuera del destino
 ```
 
 Antes de publicar una revisión, probar:
@@ -775,6 +807,13 @@ limpiarse únicamente después de conservar la evidencia necesaria.
 Esta sección no amplía los requisitos de otros MCP. Es la implementación del
 perfil anterior para FreeCAD y sirve como ejemplo de cómo registrar una
 integración GUI/CAD concreta.
+
+El perfil FreeCAD no debe limitarse a primitivas de demostración. Debe poder
+componer, cuando FreeCAD lo permita, curvas y superficies, colocación y
+rotación, simetría, colores, transparencias, materiales, gemas o componentes
+independientes y vistas. Si una de esas capacidades todavía no está expuesta,
+el diagnóstico debe decirlo como brecha del MCP; no debe convertir la petición
+en una forma geométrica distinta y presentarla como terminada.
 
 La aceptación de FreeCAD debe comprobar, en este orden:
 

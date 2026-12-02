@@ -1,6 +1,6 @@
 # Plantilla de MCP local para principiantes
 
-Versión de la plantilla: 1.1
+Versión de la plantilla: 1.2
 Uso: copiar esta plantilla para crear o revisar un MCP local para Codex Desktop.
 Relación: complementa ESTANDAR-ROBUSTEZ-MCP.md.
 Alcance: núcleo reutilizable para cualquier MCP; R y FreeCAD son perfiles opcionales.
@@ -42,6 +42,28 @@ integration_active puente, worker o aplicación externa disponible
 `integration_active` puede ser `no aplica` para un MCP autónomo. Si existe una
 integración externa, completa su ciclo de inicio, disponibilidad, uso, cierre,
 detección de proceso huérfano y recuperación antes de redactar la guía.
+
+## Libertad operativa sin acciones irreversibles
+
+El MCP debe exponer las capacidades de la aplicación, no limitar a Codex a los
+ejemplos incluidos en esta plantilla. La persona usuaria puede pedir una pieza,
+análisis o documento nuevo que no tenga una herramienta con ese nombre.
+
+Completa el perfil con una frontera de seguridad clara:
+
+    Capacidades nativas que el MCP expone:
+    Operaciones composables o parámetros libres permitidos:
+    Superficie de scripting de la aplicación, si existe:
+    Destino por defecto: copia de trabajo | documento nuevo
+    Acciones bloqueadas: borrar | sobrescribir original | cerrar sin guardar | procesos externos
+    Acciones que requieren confirmación explícita:
+    Cómo se informa una capacidad todavía no expuesta:
+
+No conviertas una brecha del MCP en una figura o resultado distinto y lo
+presentes como terminado. La guía debe decir qué falta y conservar la
+solicitud pendiente. La libertad tampoco permite shell arbitraria: cualquier
+script debe estar administrado por el MCP, tener destino controlado, registro,
+validación y confirmación.
 
 ## 1. Ficha de identidad del MCP
 
@@ -91,6 +113,9 @@ Completar una vez por MCP y mantenerlo junto con la documentación técnica:
     Estrategia de respaldo:
     Estrategia de recuperación:
     Requisito de visibilidad: sí | no | opcional
+    Capacidades expuestas sin limitarse a ejemplos:
+    Acciones irreversibles bloqueadas:
+    Confirmación requerida para:
 
 Regla para principiantes: Codex debe iniciar y administrar el proceso durante
 el uso normal. Si el usuario tiene que abrir manualmente una aplicación,
@@ -515,6 +540,10 @@ Prompt base:
     Proyecto: <proyecto>
 
     Antes de cualquier escritura, pide confirmación.
+
+    Usa las capacidades disponibles del MCP para resolver la solicitud aunque
+    no coincida con uno de los ejemplos de la documentación. No sustituyas una
+    capacidad faltante por un resultado visual o analítico distinto.
 
     <descripción de la operación>
 
