@@ -134,12 +134,12 @@ Un resultado correcto se parece a este. Las rutas y las versiones pueden cambiar
 
 Lo importante es que aparezcan `encontrado`, `OK`, `instalado` y `encontrada` en las lineas anteriores. Si falta una de ellas, no continues con la prueba funcional.
 
-`setup.ps1 -CheckOnly` confirma la instalacion del complemento y su configuracion, pero no demuestra que una instancia ya abierta de FreeCAD haya cargado el complemento. Despues de abrir FreeCAD nuevamente, pide a Codex `Ejecuta freecad_health_check` y confirma que el resultado incluya `bridge_active: true`.
+`setup.ps1 -CheckOnly` confirma la instalacion del complemento y su configuracion, pero no demuestra que el puente este activo. Pide a Codex `Ejecuta freecad_health_check`. El resultado debe indicar si FreeCAD esta cerrado, si existe un proceso oculto o si el puente ya responde.
 
 En una conversacion nueva de Codex solicita:
 
     Usa exclusivamente el servidor MCP llamado `freecad`, correspondiente al paquete local `mcp-freecad-local`. No uses otro MCP de FreeCAD ni control externo de la computadora.
-    Ejecuta primero `freecad_health_check`. Si `bridge_active` no es true, detente y explica que debo cerrar y volver a abrir FreeCAD.
+    Ejecuta primero `freecad_health_check`. Si FreeCAD esta cerrado y `bridge_active` es false, usa `freecad_start_visible_session` para iniciarlo mediante el MCP. Si existe un proceso de FreeCAD sin puente, detente, informa el PID y explica la correccion. No hagas fallback silencioso a `FreeCADCmd`.
     Después usa el flujo `freecad_create_l_bracket_workflow` para crear dentro de FreeCAD un soporte en L con una placa base, una placa vertical y dos perforaciones.
     Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muéstralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
     Antes de cualquier escritura pide confirmación. Si falla una etapa, informa la etapa, el error, si se creó algún archivo y la acción siguiente. No reintentes automáticamente una escritura.
@@ -199,7 +199,7 @@ El archivo `config.toml` de Codex normalmente no necesita cambios porque la ruta
 
 Si la verificacion muestra `dependencias OK`, `Complemento FreeCAD: instalado` y `Configuracion del puente: encontrada`, reinicia Codex Desktop y realiza nuevamente la prueba funcional.
 
-La configuracion instalada no garantiza que el puente este activo. Si FreeCAD estaba abierto durante la instalacion o actualizacion del complemento, cierra sus ventanas y abre FreeCAD nuevamente; Codex Desktop puede permanecer abierto. Para una prueba visible, el MCP debe comprobar primero `bridge_active: true` y ejecutar la creación, validación, apertura y BOM mediante FreeCAD visible. No debe iniciar una creación headless de 180 segundos como sustituto silencioso.
+La configuracion instalada no garantiza que el puente este activo. Si FreeCAD estaba abierto durante la instalacion o actualizacion del complemento, cierra sus ventanas y abre FreeCAD nuevamente; Codex Desktop puede permanecer abierto. Si FreeCAD esta cerrado, el MCP debe poder iniciarlo con `freecad_start_visible_session`. Para una prueba visible, el MCP debe comprobar primero el estado del puente y ejecutar la creación, validación, apertura y BOM mediante FreeCAD visible. No debe iniciar una creación headless de 180 segundos como sustituto silencioso.
 
 Si `Copy-Item` informa que un archivo esta siendo usado por otro proceso, detente. No muevas ni elimines la carpeta final. Identifica la aplicacion que mantiene el archivo abierto, cierrala solo si es necesario y vuelve a ejecutar el bloque desde una ventana de PowerShell ubicada fuera de `mcp-freecad-local`.
 
@@ -223,7 +223,7 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 - Falta FreeCAD: instala FreeCAD o acepta su descarga y repite setup.ps1.
 - Faltan dependencias: ejecuta setup.ps1 con Internet disponible; no continues hasta que -CheckOnly diga dependencias OK.
 - Codex no muestra el servidor: revisa %USERPROFILE%\.codex\config.toml, evita duplicar el bloque y reinicia Codex.
-- FreeCAD aparece instalado pero el puente no esta activo: cierra todas las ventanas de FreeCAD, abre FreeCAD nuevamente y ejecuta `freecad_health_check`. Codex Desktop puede permanecer abierto.
+- FreeCAD aparece instalado pero el puente no esta activo: ejecuta `freecad_health_check`. Si `process_state.running` es false, usa `freecad_start_visible_session`; si hay un PID sin puente, conserva el trabajo, cierra esa sesión y vuelve a intentarlo. Codex Desktop puede permanecer abierto.
 - Aparecen varias ventanas de FreeCAD: detente y no repitas la operacion; el MCP debe informar el error y limpiar la instancia que haya iniciado.
 - La carpeta final ya existe: renombrala como mcp-freecad-local-backup; no mezcles carpetas.
 
@@ -232,6 +232,7 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 Las consultas son de solo lectura por defecto. Las escrituras requieren confirmacion y el destino predeterminado es una copia de trabajo. El MCP no ejecuta Python arbitrario enviado por el modelo.
 
 El codigo se publica bajo MIT. Lee tambien DISCLAIMER.md.
+
 
 
 
