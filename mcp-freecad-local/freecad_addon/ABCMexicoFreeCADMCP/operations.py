@@ -239,6 +239,42 @@ def generate_document_bom(parameters: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def render_view(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Save a reproducible presentation image from the active FreeCAD GUI."""
+    import FreeCADGui as Gui
+
+    doc = _open_document(parameters.get("source_path"))
+    view = Gui.activeDocument().activeView()
+    requested_view = str(parameters.get("view", "axonometric")).lower()
+    if requested_view == "top":
+        view.viewTop()
+    elif requested_view == "front":
+        view.viewFront()
+    elif requested_view == "rear":
+        view.viewRear()
+    elif requested_view == "left":
+        view.viewLeft()
+    elif requested_view == "right":
+        view.viewRight()
+    else:
+        view.viewAxonometric()
+    view.fitAll()
+    target = Path(parameters["output_path"]).expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    width = int(parameters.get("width_px", 1600))
+    height = int(parameters.get("height_px", 1200))
+    if width <= 0 or height <= 0 or width > 10000 or height > 10000:
+        raise ValueError("width_px y height_px deben estar entre 1 y 10000")
+    view.saveImage(str(target), width, height, "Current")
+    return {
+        "output_path": str(target),
+        "document": getattr(doc, "FileName", ""),
+        "view": requested_view,
+        "width_px": width,
+        "height_px": height,
+    }
+
+
 def export_document(parameters: dict[str, Any]) -> dict[str, Any]:
     import FreeCAD as App
     import Part
@@ -269,6 +305,7 @@ DISPATCH = {
     "boolean_operation": boolean_operation,
     "measure_document": measure_document,
     "generate_bom": generate_document_bom,
+    "render_view": render_view,
     "export_document": export_document,
 }
 
