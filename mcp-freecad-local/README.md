@@ -142,6 +142,7 @@ En una conversacion nueva de Codex solicita:
     Ejecuta primero `freecad_health_check`. Si FreeCAD esta cerrado y `bridge_active` es false, usa `freecad_start_visible_session` para iniciarlo mediante el MCP. Si existe un proceso oculto de FreeCAD sin puente, informa el PID, pide confirmacion y usa `freecad_reset_stale_session`; no lo cierres sin autorizacion. No hagas fallback silencioso a `FreeCADCmd`.
     Después ejecuta `freecad_capabilities` para consultar las operaciones disponibles y usa `freecad_create_model` para componer el modelo solicitado. Los flujos especializados, como `freecad_create_l_bracket_workflow`, son atajos y no limitan el modelado general.
     Para piezas de MDF, madera o lámina, consulta `freecad_cutting_capabilities` y usa `freecad_optimize_sheet_layout`; el resultado puede incluir DXF, SVG, CSV y JSON. DWG depende de un conversor compatible instalado.
+    Para arquitectura consulta `freecad_bim_capabilities`; para ensamblajes consulta `freecad_assembly_capabilities`. Ambos se componen mediante `freecad_create_model` y reportan sus límites actuales.
     Trabaja en una copia para el cliente Demo y el proyecto Soporte-L, muéstralo en FreeCAD y genera su BOM en Excel, CSV y Markdown.
     Antes de cualquier escritura pide confirmación. Si falla una etapa, informa la etapa, el error, si se creó algún archivo y la acción siguiente. No reintentes automáticamente una escritura.
 
