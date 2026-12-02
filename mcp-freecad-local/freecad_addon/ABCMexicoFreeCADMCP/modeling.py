@@ -106,6 +106,23 @@ def _profile(kind: str, params: dict[str, Any]) -> Any:
         curve.setPoles(_points(params.get("points"), "points"))
         edge = curve.toShape()
         return edge
+    if kind == "bspline":
+        curve = Part.BSplineCurve()
+        points = _points(params.get("points"), "points")
+        if params.get("closed", False):
+            curve.interpolate(Points=points, PeriodicFlag=True)
+        else:
+            curve.interpolate(Points=points)
+        edge = curve.toShape()
+        if filled and params.get("closed", False):
+            return Part.Face(Part.Wire([edge]))
+        return edge
+    if kind == "panel":
+        panel = _profile("polygon", {**params, "filled": True, "closed": True})
+        thickness = params.get("thickness_mm")
+        if thickness is not None:
+            panel = panel.extrude(_vector(params.get("vector", [0, 0, thickness]), "vector"))
+        return panel
     raise ValueError(f"Perfil no soportado: {kind}")
 
 
@@ -157,12 +174,74 @@ def _primitive(kind: str, params: dict[str, Any]) -> Any:
     raise ValueError(f"Primitiva no soportada: {kind}")
 
 
+def _bim_primitive(kind: str, params: dict[str, Any]) -> Any:
+    """Create lightweight architectural solids with BIM metadata attached later."""
+    origin = _vector(params.get("origin", [0, 0, 0]), "origin")
+    if kind in {"wall", "beam", "door"}:
+        length = _number(params.get("length_mm", params.get("width_mm")), "length_mm", 0)
+        thickness = _number(params.get("thickness_mm", params.get("depth_mm", 100)), "thickness_mm", 0)
+        height = _number(params.get("height_mm"), "height_mm", 0)
+        return Part.makeBox(length, thickness, height, origin)
+    if kind in {"slab", "foundation"}:
+        length = _number(params.get("length_mm"), "length_mm", 0)
+        width = _number(params.get("width_mm"), "width_mm", 0)
+        thickness = _number(params.get("thickness_mm", params.get("height_mm")), "thickness_mm", 0)
+        return Part.makeBox(length, width, thickness, origin)
+    if kind == "column":
+        height = _number(params.get("height_mm"), "height_mm", 0)
+        if str(params.get("section", "rectangular")).lower() == "circular":
+            return Part.makeCylinder(_number(params.get("radius_mm"), "radius_mm", 0), height, origin)
+        return Part.makeBox(
+            _number(params.get("length_mm", params.get("width_mm")), "length_mm", 0),
+            _number(params.get("width_mm", params.get("depth_mm")), "width_mm", 0),
+            height,
+            origin,
+        )
+    if kind == "window":
+        width = _number(params.get("width_mm"), "width_mm", 0)
+        height = _number(params.get("height_mm"), "height_mm", 0)
+        thickness = _number(params.get("thickness_mm", 80), "thickness_mm", 0)
+        outer = Part.makeBox(width, thickness, height, origin)
+        if not params.get("frame", True):
+            return outer
+        frame = _number(params.get("frame_mm", 50), "frame_mm", 0)
+        if frame * 2 >= min(width, height):
+            raise ValueError("frame_mm deja una ventana sin abertura")
+        opening = Part.makeBox(width - frame * 2, thickness + 2, height - frame * 2, origin + App.Vector(frame, -1, frame))
+        return outer.cut(opening)
+    if kind == "roof":
+        length = _number(params.get("length_mm"), "length_mm", 0)
+        width = _number(params.get("width_mm"), "width_mm", 0)
+        height = _number(params.get("ridge_height_mm", params.get("height_mm", 0)), "ridge_height_mm", 0)
+        thickness = _number(params.get("thickness_mm", 20), "thickness_mm", 0)
+        points = [
+            origin,
+            origin + App.Vector(0, width / 2, height),
+            origin + App.Vector(0, width, 0),
+            origin,
+        ]
+        face = Part.Face(Part.makePolygon(points))
+        return face.extrude(App.Vector(length, 0, 0)).fuse(Part.makeBox(length, width, thickness, origin))
+    if kind == "stairs":
+        count = int(_number(params.get("count"), "count", 0))
+        run = _number(params.get("run_mm"), "run_mm", 0)
+        rise = _number(params.get("rise_mm"), "rise_mm", 0)
+        width = _number(params.get("width_mm"), "width_mm", 0)
+        if count > 500:
+            raise ValueError("stairs.count no puede superar 500")
+        steps = [Part.makeBox(run, width, rise * (index + 1), origin + App.Vector(run * index, 0, 0)) for index in range(count)]
+        return Part.makeCompound(steps)
+    raise ValueError(f"Elemento BIM no soportado: {kind}")
+
+
 def _as_wire(shape: Any) -> Any:
     wires = getattr(shape, "Wires", None) or []
     if wires:
         return wires[0]
     if getattr(shape, "ShapeType", "") == "Wire":
         return shape
+    if getattr(shape, "ShapeType", "") == "Edge":
+        return Part.Wire([shape])
     raise ValueError("El componente de loft debe producir un perfil cerrado")
 
 
@@ -179,7 +258,9 @@ def _build_shape(component: dict[str, Any], shapes: dict[str, Any]) -> Any | Non
     params = _component_params(component)
     if kind in {"box", "cylinder", "sphere", "cone", "torus", "capsule"}:
         shape = _primitive(kind, params)
-    elif kind in {"polygon", "rectangle", "circle", "ellipse", "bezier"}:
+    elif kind in {"wall", "slab", "beam", "column", "door", "window", "roof", "stairs", "foundation"}:
+        shape = _bim_primitive(kind, params)
+    elif kind in {"polygon", "rectangle", "circle", "ellipse", "bezier", "bspline", "panel"}:
         shape = _profile(kind, params)
     elif kind in {"transform", "mirror", "linear_pattern", "circular_pattern", "fillet", "chamfer", "appearance", "metadata"}:
         source = component.get("source")
@@ -227,19 +308,37 @@ def _build_shape(component: dict[str, Any], shapes: dict[str, Any]) -> Any | Non
                 raise ValueError(f"{kind} no encontró aristas")
             method = "makeFillet" if kind == "fillet" else "makeChamfer"
             shape = getattr(base, method)(radius, selected)
-    elif kind in {"extrude", "revolve"}:
+    elif kind in {"extrude", "revolve", "sweep", "offset", "thicken"}:
         source = component.get("source")
         if source not in shapes:
             raise ValueError(f"No existe el componente fuente: {source}")
         base = shapes[source]
         if kind == "extrude":
             shape = base.extrude(_vector(params.get("vector"), "vector"))
-        else:
+        elif kind == "revolve":
             shape = base.revolve(
                 _vector(params.get("origin", [0, 0, 0]), "origin"),
                 _vector(params.get("axis", [0, 0, 1]), "axis"),
                 _number(params.get("angle_deg", 360), "angle_deg"),
             )
+        elif kind == "sweep":
+            path_id = params.get("path")
+            if path_id not in shapes:
+                raise ValueError(f"No existe el componente path: {path_id}")
+            profile_wire = _as_wire(base)
+            path_wire = _as_wire(shapes[path_id])
+            shape = path_wire.makePipeShell([profile_wire], bool(params.get("solid", True)), bool(params.get("frenet", False)))
+        elif kind == "offset":
+            if not hasattr(base, "makeOffset2D"):
+                raise ValueError("FreeCAD no expone makeOffset2D para este perfil")
+            shape = base.makeOffset2D(_number(params.get("distance_mm"), "distance_mm"))
+        else:
+            vector = params.get("vector")
+            if vector is None:
+                distance = _number(params.get("distance_mm"), "distance_mm")
+                direction = _vector(params.get("direction", [0, 0, 1]), "direction")
+                vector = [direction.x * distance, direction.y * distance, direction.z * distance]
+            shape = base.extrude(_vector(vector, "vector"))
     elif kind in {"fuse", "cut", "common", "compound"}:
         sources = component.get("sources") or []
         if not sources and component.get("first") and component.get("second"):
@@ -258,7 +357,7 @@ def _build_shape(component: dict[str, Any], shapes: dict[str, Any]) -> Any | Non
         if len(sources) < 2:
             raise ValueError("loft necesita al menos dos perfiles")
         shape = Part.makeLoft([_as_wire(shapes[source]) for source in sources], bool(params.get("solid", True)), bool(params.get("ruled", False)))
-    elif kind == "group":
+    elif kind in {"group", "assembly", "room", "joint"}:
         return None
     else:
         raise ValueError(f"Operación no implementada: {kind}")
@@ -352,6 +451,7 @@ def build_model(parameters: dict[str, Any]) -> dict[str, Any]:
     for component in plan["components"]:
         component_id = component["id"]
         shape = _build_shape(component, shapes)
+        kind = component.get("kind", component.get("type"))
         if shape is not None:
             obj = document.addObject("Part::Feature", component_id.replace(" ", "_"))
             obj.Label = component.get("label") or component_id
@@ -361,11 +461,39 @@ def build_model(parameters: dict[str, Any]) -> dict[str, Any]:
             objects[component_id] = obj
             shapes[component_id] = shape
             components_info.append(_shape_info(obj))
-            requested_groups = component.get("group")
-            if isinstance(requested_groups, str):
-                requested_groups = [requested_groups]
-            for group_name in requested_groups or []:
-                group_for(str(group_name)).addObject(obj)
+        elif kind in {"group", "assembly", "room"}:
+            obj = group_for(component.get("label") or component_id)
+            objects[component_id] = obj
+            _set_metadata(obj, component.get("metadata"))
+            components_info.append({"id": component_id, "label": obj.Label, "kind": kind})
+        elif kind == "joint":
+            obj = document.addObject("App::FeaturePython", component_id.replace(" ", "_"))
+            obj.Label = component.get("label") or component_id
+            params = _component_params(component)
+            joint_metadata = dict(component.get("metadata") or {})
+            for key in ("joint_type", "parent", "child", "axis", "limits"):
+                if key in params:
+                    joint_metadata[key] = params[key]
+            _set_metadata(obj, joint_metadata)
+            objects[component_id] = obj
+            components_info.append({"id": component_id, "label": obj.Label, "kind": kind, "joint": joint_metadata})
+        else:
+            raise ValueError(f"El componente {component_id} no produjo geometría")
+
+        requested_groups = component.get("group")
+        if isinstance(requested_groups, str):
+            requested_groups = [requested_groups]
+        for group_name in requested_groups or []:
+            group_for(str(group_name)).addObject(obj)
+
+    for component in plan["components"]:
+        kind = component.get("kind", component.get("type"))
+        if kind in {"group", "assembly", "room"}:
+            group_object = objects[component["id"]]
+            for member in component.get("members", []):
+                if member not in objects:
+                    raise ValueError(f"El grupo referencia un componente inexistente: {member}")
+                group_object.addObject(objects[member])
 
     for group in plan.get("groups", []):
         if not isinstance(group, dict):
