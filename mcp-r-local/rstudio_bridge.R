@@ -2,12 +2,14 @@ mcp_bridge_dir <- Sys.getenv("MCP_R_LOCAL_BRIDGE_DIR")
 mcp_bridge_request_dir <- file.path(mcp_bridge_dir, "requests")
 mcp_bridge_state_file <- file.path(mcp_bridge_dir, "bridge-state.json")
 mcp_bridge_token <- Sys.getenv("MCP_R_LOCAL_BRIDGE_TOKEN")
+mcp_bridge_id <- Sys.getenv("MCP_R_LOCAL_BRIDGE_ID")
 dir.create(mcp_bridge_request_dir, recursive = TRUE, showWarnings = FALSE)
 
 mcp_bridge_state <- function(status = "starting", details = list()) {
   if (!requireNamespace("jsonlite", quietly = TRUE)) return(invisible(FALSE))
   payload <- c(list(
     status = status,
+    bridge_id = mcp_bridge_id,
     pid = Sys.getpid(),
     r_version = as.character(getRversion()),
     updated_at = format(Sys.time(), tz = "UTC", usetz = TRUE)
@@ -26,7 +28,8 @@ mcp_bridge_poll <- function() {
       unlink(request_file)
       last_id <- if (is.null(request$id)) NA_character_ else request$id
       request_token <- if (is.null(request$token)) "" else as.character(request$token)[[1]]
-      authorized <- nzchar(mcp_bridge_token) && identical(request_token, mcp_bridge_token)
+      request_bridge_id <- if (is.null(request$bridge_id)) "" else as.character(request$bridge_id)[[1]]
+      authorized <- nzchar(mcp_bridge_token) && nzchar(mcp_bridge_id) && identical(request_token, mcp_bridge_token) && identical(request_bridge_id, mcp_bridge_id)
       if (!authorized) {
         mcp_bridge_state("rejected", list(last_request_id = last_id, reason = "invalid_bridge_token"))
       } else {
