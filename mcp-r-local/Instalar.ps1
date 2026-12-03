@@ -103,8 +103,9 @@ function Update-CodexConfig([string]$SnippetPath) {
   New-Item -ItemType Directory -Path $codexDir -Force | Out-Null
 
   $snippet = (Get-Content -LiteralPath $SnippetPath -Raw).Trim()
-  if (-not [regex]::IsMatch($snippet, "(?m)^\[mcp_servers\.r\]\s*$")) {
-    throw 'El archivo generado no contiene exactamente el bloque [mcp_servers.r].'
+  $snippetHeaders = [regex]::Matches($snippet, "(?m)^\s*\[mcp_servers\.r\]\s*(?:#.*)?$").Count
+  if ($snippetHeaders -ne 1) {
+    throw 'El archivo generado debe contener exactamente un bloque [mcp_servers.r].'
   }
 
   $existing = if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
@@ -112,12 +113,12 @@ function Update-CodexConfig([string]$SnippetPath) {
   } else {
     ''
   }
-  $headerCount = [regex]::Matches($existing, "(?m)^\[mcp_servers\.r\]\s*$").Count
+  $headerCount = [regex]::Matches($existing, "(?m)^\s*\[mcp_servers\.r\]\s*(?:#.*)?$").Count
   if ($headerCount -gt 1) {
     throw 'config.toml contiene mas de un bloque [mcp_servers.r]. Se detuvo sin modificarlo.'
   }
 
-  $pattern = "(?ms)^\[mcp_servers\.r\]\s*\r?\n.*?(?=^\s*\[[^\]]+\]\s*$|\z)"
+  $pattern = "(?ms)^\s*\[mcp_servers\.r\]\s*(?:#.*)?\r?\n.*?(?=^\s*\[+[^\r\n]*\]+\s*(?:#.*)?$|\z)"
   $match = [regex]::Match($existing, $pattern)
   if ($headerCount -eq 1 -and -not $match.Success) {
     throw 'No se pudo delimitar el bloque [mcp_servers.r]. Se detuvo sin modificar config.toml.'
@@ -134,7 +135,7 @@ function Update-CodexConfig([string]$SnippetPath) {
 
   $backupPath = $null
   if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
-    $backupPath = "$codexConfig.bak-mcp-r-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    $backupPath = "$codexConfig.bak-mcp-r-$(Get-Date -Format yyyyMMdd-HHmmss)-$([Guid]::NewGuid().ToString('N').Substring(0,8))"
     Copy-Item -LiteralPath $codexConfig -Destination $backupPath -Force
   }
 
