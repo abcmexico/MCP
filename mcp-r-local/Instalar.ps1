@@ -242,9 +242,10 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
     } else {
       $retiredRoot = "$targetRoot-backup-$([Guid]::NewGuid().ToString('N'))"
       Move-Item -LiteralPath $targetRoot -Destination $retiredRoot
-      foreach ($name in $required) {
+      $backupCoreFiles = @('package.json','server.js','codex-mcp-r.toml')
+      foreach ($name in $backupCoreFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $retiredRoot $name) -PathType Leaf)) {
-          throw "El respaldo no contiene $name. Se intentara restaurar la instalacion anterior."
+          throw "El respaldo no contiene el archivo esencial $name. Se intentara restaurar la instalacion anterior."
         }
       }
       Write-Host "Respaldo conservado y verificado: $retiredRoot" -ForegroundColor Yellow
