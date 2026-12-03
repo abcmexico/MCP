@@ -23,7 +23,7 @@ try {
   $resolvedSdkProperty = $lock.packages.PSObject.Properties | Where-Object Name -eq 'node_modules/@modelcontextprotocol/sdk' | Select-Object -First 1
   $resolvedSdk = if ($resolvedSdkProperty) { [string]$resolvedSdkProperty.Value.version } else { '' }
   if ($packageSdk -ne $lockRootSdk -or $packageSdk -ne $resolvedSdk) {
-    $failures.Add("La versión del SDK no coincide entre package.json y package-lock.json ($packageSdk / $lockRootSdk / $resolvedSdk)")
+    $failures.Add("La version del SDK no coincide entre package.json y package-lock.json ($packageSdk / $lockRootSdk / $resolvedSdk)")
   }
 } catch {
   $failures.Add("No se pudieron leer package.json y package-lock.json: $($_.Exception.Message)")
@@ -35,11 +35,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $root 'node_modules\@modelcontextpro
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 $npm = Get-Command npm -ErrorAction SilentlyContinue
-if (-not $node) { $failures.Add('Node.js no está disponible') }
-if (-not $npm) { $failures.Add('npm no está disponible') }
+if (-not $node) { $failures.Add('Node.js no esta disponible') }
+if (-not $npm) { $failures.Add('npm no esta disponible') }
 if ($node) {
   & node --check (Join-Path $root 'server.js')
-  if ($LASTEXITCODE -ne 0) { $failures.Add('node --check server.js falló') }
+  if ($LASTEXITCODE -ne 0) { $failures.Add('node --check server.js fallo') }
 }
 
 $config = Join-Path $root 'codex-mcp-r.toml'
@@ -59,10 +59,10 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     $expectedRoot = [IO.Path]::GetFullPath($root).TrimEnd('\')
     $stateRoot = [IO.Path]::GetFullPath([string]$state.target).TrimEnd('\')
-    if ($state.ok -ne $true) { $failures.Add('install-state.json no está marcado como correcto') }
-    if ($state.codex_config_updated -ne $true) { $failures.Add('install-state.json no confirma la actualización automática de Codex') }
+    if ($state.ok -ne $true) { $failures.Add('install-state.json no esta marcado como correcto') }
+    if ($state.codex_config_updated -ne $true) { $failures.Add('install-state.json no confirma la actualizacion automatica de Codex') }
     if (-not [StringComparer]::OrdinalIgnoreCase.Equals($expectedRoot, $stateRoot)) {
-      $failures.Add('install-state.json apunta a un destino distinto de la instalación actual')
+      $failures.Add('install-state.json apunta a un destino distinto de la instalacion actual')
     }
   } catch {
     $failures.Add("No se pudo leer runtime\install-state.json: $($_.Exception.Message)")
@@ -80,7 +80,7 @@ if ($rscriptCommand) {
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { $rscriptPath = $candidate }
   }
 }
-if (-not $rscriptPath) { $failures.Add('No se encontró un Rscript.exe utilizable') }
+if (-not $rscriptPath) { $failures.Add('No se encontro un Rscript.exe utilizable') }
 
 $codexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
 if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
@@ -91,7 +91,7 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
     if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
   }
 } else {
-  $failures.Add('No se encontró la configuración automática de Codex')
+  $failures.Add('No se encontro la configuracion automatica de Codex')
 }
 
 
@@ -101,10 +101,10 @@ foreach ($packageName in @('jsonlite','later','rstudioapi')) {
   }
 }
 
-Write-Host "Diagnóstico MCP R Local: $root" -ForegroundColor Cyan
+Write-Host "Diagnostico MCP R Local: $root" -ForegroundColor Cyan
 if ($failures.Count -eq 0) {
   Write-Host 'Estado: correcto' -ForegroundColor Green
-  Write-Host 'La conexión de Codex fue actualizada automáticamente con [mcp_servers.r].' -ForegroundColor DarkGray
+  Write-Host 'La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].' -ForegroundColor DarkGray
   exit 0
 }
 Write-Host 'Estado: incompleto' -ForegroundColor Yellow
