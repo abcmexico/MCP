@@ -16,6 +16,6 @@ Esta rama de prueba aplica estos controles:
 12. El código R está limitado a 64 KiB y las entradas a 20 archivos de 100 MiB cada uno.
 13. Se bloquean operaciones destructivas, instalación de paquetes, ejecución de procesos y carga dinámica en el código enviado; las escrituras solo pueden usar mcp_output_file() con un nombre seguro dentro de salidas.
 14. No se cierran sesiones visibles automáticamente y las sesiones ocultas requieren confirmación.
-15. El bloque [mcp_servers.r] debe copiarse manualmente; el instalador nunca modifica .codex\config.toml.
+15. El instalador actualiza automáticamente .codex\config.toml después de validar el paquete, respalda el archivo y reemplaza solo un bloque [mcp_servers.r].
 
 Si una etapa falla, conserva la ventana de PowerShell y el mensaje completo. No continúes pegando comandos posteriores.
