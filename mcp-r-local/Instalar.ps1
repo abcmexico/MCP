@@ -201,8 +201,8 @@ try {
   try {
     Write-Host 'Instalando/verificando paquetes R del puente en la carpeta aislada...' -ForegroundColor Yellow
     $expr = "pkgs <- commandArgs(trailingOnly=TRUE); dir.create(Sys.getenv('R_LIBS_USER'), recursive=TRUE, showWarnings=FALSE); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) install.packages(missing, lib=Sys.getenv('R_LIBS_USER'), repos='https://cloud.r-project.org', dependencies=c('Depends','Imports','LinkingTo')); bad <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(bad)) quit(status=3)"
-    & $rscriptPath --vanilla -e $expr jsonlite later rstudioapi
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron verificar jsonlite, later y rstudioapi.' }
+    & $rscriptPath --vanilla -e $expr jsonlite later rstudioapi devtools roxygen2
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron instalar o verificar los paquetes R requeridos.' }
   } finally {
     $env:R_LIBS_USER = $previousLib
   }
