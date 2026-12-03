@@ -13,7 +13,9 @@ const serverRequired = [
   "MCP_R_LOCAL_BRIDGE_TOKEN",
   "MCP_R_LOCAL_BRIDGE_ID",
   "MAX_CODE_BYTES",
-  "MAX_INPUT_FILE_BYTES"
+  "MAX_INPUT_FILE_BYTES",
+  "mcp_output_file <- function",
+  "mcp_output_file("
 ];
 const bridgeRequired = [
   "MCP_R_LOCAL_BRIDGE_TOKEN",
