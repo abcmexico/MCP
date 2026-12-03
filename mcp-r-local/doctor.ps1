@@ -7,7 +7,7 @@ $installStatePath = Join-Path $root 'runtime\install-state.json'
 if (-not (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
   throw 'doctor.ps1 debe ejecutarse desde la instalacion final; el clon de trabajo no es una instalacion.'
 }
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','codex-mcp-r.toml','runtime\install-state.json')
+$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','codex-mcp-r.toml','runtime\install-state.json')
 $failures = New-Object System.Collections.Generic.List[string]
 
 foreach ($name in $required) {
@@ -42,17 +42,9 @@ if ($node) {
 }
 
 if ($node) {
-  try {
-    $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-    $lock = Get-Content -LiteralPath (Join-Path $root 'package-lock.json') -Raw | ConvertFrom-Json
-    $packageSdk = [string]$package.dependencies.'@modelcontextprotocol/sdk'
-    $rootSdk = [string]$lock.packages[''].dependencies.'@modelcontextprotocol/sdk'
-    $resolvedSdk = [string]$lock.packages['node_modules/@modelcontextprotocol/sdk'].version
-    if (-not $packageSdk -or $packageSdk -ne $rootSdk -or $packageSdk -ne $resolvedSdk) {
-      $failures.Add("El SDK no coincide entre package.json y package-lock.json: $packageSdk / $rootSdk / $resolvedSdk")
-    }
-  } catch {
-    $failures.Add("No se pudo validar package.json/package-lock.json: $($_.Exception.Message)")
+  & $node.Source (Join-Path $root 'validar-lock.mjs') (Join-Path $root 'package.json') (Join-Path $root 'package-lock.json')
+  if ($LASTEXITCODE -ne 0) {
+    $failures.Add('La version del SDK no coincide entre package.json y package-lock.json')
   }
 }
 
