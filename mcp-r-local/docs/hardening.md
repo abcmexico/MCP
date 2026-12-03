@@ -1,6 +1,6 @@
 # Endurecimiento del proceso
 
-Esta rama de prueba aplica estos controles:
+Este paquete aplica estos controles:
 
 1. Se clona una rama explícita y verificable; no se usa una copia local ambigua.
 2. La instalación exige manifest.json y todos los archivos obligatorios antes de preparar el destino.
