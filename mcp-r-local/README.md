@@ -1,0 +1,107 @@
+# MCP R Local — rama de prueba endurecida
+
+Esta rama conecta Codex Desktop con RStudio visible en Windows 10 u 11. Está tropicalizada a partir del flujo de mcp-freecad-local y usa como referencia https://github.com/lerlerchan/rstudio-mcp-server.
+
+Rama de prueba:
+
+    codex/mcp-r-local-hardening
+
+## Instalación desde cero
+
+No uses una carpeta de clon anterior. Si existe, renómbrala para conservarla:
+
+~~~powershell
+$vieja = 'C:Downloadsmcp-r-source'
+if (Test-Path $vieja) {
+  Rename-Item -LiteralPath $vieja -NewName ('mcp-r-source-incomplete-' + (Get-Date -Format yyyyMMdd-HHmmss))
+}
+~~~
+
+Abre una PowerShell nueva y ejecuta todo este bloque:
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$work = 'C:Downloadsmcp-r-source'
+$branch = 'codex/mcp-r-local-hardening'
+$repo = Join-Path $work 'MCP'
+
+if (Test-Path $work) { throw "La carpeta ya existe: $work. Usa otra carpeta o renómbrala." }
+New-Item -ItemType Directory -Path $work -Force | Out-Null
+git clone --branch $branch --depth 1 https://github.com/abcmexico/MCP.git $repo
+
+$source = Join-Path $repo 'mcp-r-local'
+$required = @('manifest.json','package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R')
+foreach ($name in $required) {
+  if (-not (Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
+    throw "El clon está incompleto: falta $name. No continúes."
+  }
+}
+
+Set-Location -LiteralPath $source
+Write-Host "Fuente verificada: $source" -ForegroundColor Green
+.Instalar.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Instalar.ps1 no terminó correctamente.' }
+.doctor.ps1
+if ($LASTEXITCODE -ne 0) { throw 'El diagnóstico no aprobó la instalación.' }
+~~~
+
+Si una línea muestra un error, detén el proceso. No ejecutes las líneas siguientes manualmente.
+
+## Conectar Codex
+
+Desde la instalación final abre:
+
+~~~powershell
+notepad .codex-mcp-r.toml
+~~~
+
+Copia el bloque completo desde [mcp_servers.r]. Luego abre:
+
+~~~powershell
+notepad (Join-Path $env:USERPROFILE '.codexconfig.toml')
+~~~
+
+Antes de pegarlo, verifica que no exista ya otro bloque [mcp_servers.r]. No borres otros MCP. Guarda, cierra el Bloc de notas y reinicia Codex Desktop.
+
+## Prueba visible
+
+En una conversación nueva pide:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta mcp_r_local_health_check.
+Después ejecuta rstudio_health_check.
+Si RStudio está cerrado, usa rstudio_start_visible_session.
+~~~
+
+Copia un CSV a la carpeta entrada de la instalación final. Después pide:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta analizar_rstudio sobre entradadata.csv.
+Calcula las filas y la suma de la primera columna.
+Guarda el resultado en salidasaceptacion.csv.
+Devuelve el resultado completo.
+~~~
+
+La aceptación exige:
+
+- mode: rstudio_visible
+- history_verified: true
+- original_integrity: verified
+
+El comando debe aparecer en la consola visible de RStudio mediante rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE).
+
+## Si el clon no contiene mcp-r-local
+
+No crees manualmente una carpeta vacía. Verifica que usaste la rama:
+
+    codex/mcp-r-local-hardening
+
+Y que el clon se hizo con:
+
+    git clone --branch codex/mcp-r-local-hardening --depth 1 https://github.com/abcmexico/MCP.git
+
+## Seguridad y licencia
+
+El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR. El proyecto upstream declara MIT; consulta UPSTREAM.md.
