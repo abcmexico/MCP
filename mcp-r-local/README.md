@@ -57,7 +57,8 @@ $required = @(
   'doctor.ps1',
   'rstudio_bridge.R',
   'validar-inspector.ps1',
-  'validar-lock.mjs'
+  'validar-lock.mjs',
+  'fixtures\datos_validacion.csv'
 )
 
 foreach ($name in $required) {
@@ -174,30 +175,47 @@ Si RStudio está cerrado, permite que el MCP inicie su proyecto visible.
 Un resultado funcional debe mostrar `bridge_active: true` y RStudio visible. Si ya había una ventana visible sin el puente, abre `MCP-R-Local.Rproj` desde esa ventana o reinicia RStudio.
 
 
-## Usar un CSV
+## Usar el CSV estandar de validacion
 
-Copia el archivo CSV con el Explorador de archivos o desde PowerShell a:
+El instalador incluye el mismo archivo `datos_validacion.csv` para todos los usuarios y lo deja en:
 
-    C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local\entrada
+    C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local\entrada\datos_validacion.csv
 
-Después, en la conversación de Codex, escribe:
+No busques ni copies otro CSV. Este archivo contiene cinco registros y la columna `ventas` suma 1000. El instalador vuelve a colocar esta copia estandar en la carpeta `entrada` cada vez que prepara la instalacion.
+
+### 1. Comprueba el archivo en PowerShell
+
+Ejecuta solo estos comandos:
+
+~~~powershell
+$csv = Join-Path "$env:USERPROFILE\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local" 'entrada\datos_validacion.csv'
+Test-Path -LiteralPath $csv
+Import-Csv -LiteralPath $csv | Measure-Object
+~~~
+
+El primer comando debe devolver `True`; el segundo debe informar `Count : 5`. Si OneDrive usa `Documents`, sustituye esa carpeta en la ruta.
+
+### 2. Ejecuta el analisis en Codex
+
+En una conversacion nueva de Codex, pega estas instrucciones. Este texto va en Codex, no en PowerShell:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Ejecuta analizar_rstudio sobre entrada\data.csv.
-Calcula las filas y la suma de la primera columna.
-Guarda el resultado usando:
-write.csv(resultado, mcp_output_file("aceptacion.csv"))
-Devuelve el resultado completo.
+Ejecuta analizar_rstudio con input_files=["datos_validacion.csv"] y este codigo R:
+
+datos <- read.csv(file.path(input_dir, input_files[[1]]))
+stopifnot(nrow(datos) == 5)
+stopifnot(sum(datos$ventas) == 1000)
+resultado <- data.frame(filas=nrow(datos), suma_ventas=sum(datos$ventas))
+print(resultado)
+write.csv(resultado, mcp_output_file("resultado_validacion.csv"), row.names=FALSE)
+
+Devuelve el resultado y la ruta del archivo creado.
+No informes exito si alguna comprobacion stopifnot falla.
 ~~~
 
-El archivo generado queda dentro de la carpeta de salidas de la instalación. Las escrituras R solo se permiten mediante mcp_output_file con nombres de archivo seguros.
+El resultado esperado es `filas = 5` y `suma_ventas = 1000`. El archivo generado debe quedar dentro de la carpeta de salidas de la instalacion. La respuesta de Codex debe incluir `mode: rstudio_visible`, `history_verified: true` y `original_integrity: verified`.
 
-La respuesta debe incluir:
-
-- mode: rstudio_visible
-- history_verified: true
-- original_integrity: verified
 
 ## Capacidades R
 
