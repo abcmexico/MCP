@@ -39,29 +39,29 @@ if ($command) {
       Get-ChildItem -LiteralPath $root -Filter Rscript.exe -File -Recurse -ErrorAction SilentlyContinue
     }
   }
-  $selected = $candidates | Where-Object FullName -Match '\bin\x64\Rscript.exe$' | Select-Object -First 1
+  $selected = $candidates | Where-Object FullName -Match '\\bin\\x64\\Rscript.exe$' | Select-Object -First 1
   if (-not $selected) { $selected = $candidates | Select-Object -First 1 }
   if ($selected) { $rscriptPath = $selected.FullName }
 }
 if (-not $rscriptPath) { throw 'No se encontró Rscript.exe.' }
 
 $chatgptOptions = @(
-  (Join-Path $env:USERPROFILE 'OneDriveDocumentosChatGPT'),
-  (Join-Path $env:USERPROFILE 'OneDriveDocumentsChatGPT'),
-  (Join-Path $env:USERPROFILE 'DocumentsChatGPT')
+  (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
 )
 $chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
 if (-not $chatgptRoot) {
   $chatgptRoot = $chatgptOptions[0]
   New-Item -ItemType Directory -Path $chatgptRoot -Force | Out-Null
 }
-$targetRoot = [IO.Path]::GetFullPath((Join-Path $chatgptRoot 'MCPmcp-r-local')).TrimEnd('\')
+$targetRoot = [IO.Path]::GetFullPath((Join-Path $chatgptRoot 'MCP\mcp-r-local')).TrimEnd('\')
 if ([StringComparer]::OrdinalIgnoreCase.Equals($sourceRoot, $targetRoot)) {
   throw 'Ejecuta Instalar.ps1 desde una fuente temporal, no desde la instalación final.'
 }
 $chatgptFull = [IO.Path]::GetFullPath($chatgptRoot).TrimEnd('\')
 if ($sourceRoot.StartsWith($chatgptFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
-  throw 'La fuente está dentro de ChatGPT. Usa C:Downloadsmcp-r-source.'
+  throw 'La fuente está dentro de ChatGPT. Usa C:\Downloads\mcp-r-source.'
 }
 
 Write-Host 'MCP R Local 0.7.0 - instalación endurecida' -ForegroundColor Cyan
@@ -98,7 +98,7 @@ $inputDir = Join-Path $targetRoot 'entrada'
 $outputDir = Join-Path $targetRoot 'salidas'
 $libraryDir = Join-Path $targetRoot 'R-library'
 $runtimeDir = Join-Path $targetRoot 'runtime'
-New-Item -ItemType Directory -Path $inputDir,$outputDir,$libraryDir,$runtimeDir,(Join-Path $runtimeDir 'rstudioequests') -Force | Out-Null
+New-Item -ItemType Directory -Path $inputDir,$outputDir,$libraryDir,$runtimeDir,(Join-Path $runtimeDir 'rstudio\requests') -Force | Out-Null
 
 Write-Host 'Instalando dependencias fijadas con npm ci...' -ForegroundColor Yellow
 Push-Location $targetRoot
@@ -130,7 +130,7 @@ $runtimeToml = $runtimeDir.Replace('\','/')
 $rscriptToml = $rscriptPath.Replace('\','/')
 $configPath = Join-Path $targetRoot 'codex-mcp-r.toml'
 @"
-# Copia esta sección a %USERPROFILE%.codexconfig.toml.
+# Copia esta sección a %USERPROFILE%\.codex\config.toml.
 [mcp_servers.r]
 command = "node"
 args = ["$serverToml"]
