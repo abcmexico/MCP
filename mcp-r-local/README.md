@@ -68,26 +68,41 @@ foreach ($name in $required) {
 Set-Location -LiteralPath $source
 Write-Host "Fuente verificada: $source" -ForegroundColor Green
 
-& .\Instalar.ps1
-if ($LASTEXITCODE -ne 0) {
-  throw 'Instalar.ps1 fallo. Deten el proceso.'
+$installOk = $false
+try {
+  & .\Instalar.ps1
+  if (-not (Test-Path -LiteralPath (Join-Path $source 'runtime\install-state.json') -PathType Leaf)) {
+    throw 'El instalador no confirmo una instalacion final correcta.'
+  }
+  $installOk = $true
+} catch {
+  Write-Host "INSTALACION DETENIDA: $($_.Exception.Message)" -ForegroundColor Red
 }
 
-$chatgptOptions = @(
-  (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
-  (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
-  (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
-)
-$chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
-if (-not $chatgptRoot) { throw 'No se encontro la carpeta ChatGPT.' }
-$final = Join-Path $chatgptRoot 'MCP\mcp-r-local'
-if (-not (Test-Path -LiteralPath $final -PathType Container)) { throw "No se encontro la instalacion final: $final" }
-Set-Location -LiteralPath $final
-Write-Host "Instalacion final: $((Get-Location).Path)" -ForegroundColor Green
-
-& .\doctor.ps1
-if ($LASTEXITCODE -ne 0) {
-  throw 'El diagnostico no aprobo la instalacion.'
+if ($installOk) {
+  $chatgptOptions = @(
+    (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+    (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+    (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+  )
+  $chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+  if (-not $chatgptRoot) {
+    Write-Host 'INSTALACION DETENIDA: no se encontro la carpeta ChatGPT.' -ForegroundColor Red
+  } else {
+    $final = Join-Path $chatgptRoot 'MCP\mcp-r-local'
+    if (Test-Path -LiteralPath $final -PathType Container) {
+      Set-Location -LiteralPath $final
+      Write-Host "Instalacion final: $((Get-Location).Path)" -ForegroundColor Green
+      & .\doctor.ps1
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host 'DIAGNOSTICO FALLIDO: conserva este mensaje y detente.' -ForegroundColor Red
+      }
+    } else {
+      Write-Host "INSTALACION DETENIDA: no se encontro el destino final $final" -ForegroundColor Red
+    }
+  }
+} else {
+  Write-Host 'No ejecutes los pasos de destino ni doctor.ps1. Corrige el error anterior y vuelve a empezar.' -ForegroundColor Yellow
 }
 ~~~
 
