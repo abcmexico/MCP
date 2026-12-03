@@ -121,18 +121,15 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
 }
 
 
-foreach ($packageName in @('jsonlite','later','rstudioapi')) {
+$rPackages = @('jsonlite','later','rstudioapi','devtools','roxygen2')
+foreach ($packageName in $rPackages) {
   if (-not (Test-Path -LiteralPath (Join-Path $root "R-library\$packageName") -PathType Container)) {
-    $failures.Add("Falta el paquete R privado: $packageName")
-  }
-}
-foreach ($packageName in @('devtools','roxygen2')) {
-  if (-not (Test-Path -LiteralPath (Join-Path $root "R-library\$packageName") -PathType Container)) {
-    Write-Host "Paquete R opcional no instalado: $packageName" -ForegroundColor DarkYellow
+    $failures.Add("Falta el paquete R requerido: $packageName")
   }
 }
 
 Write-Host "Diagnostico MCP R Local: $root" -ForegroundColor Cyan
+Write-Host "Paquetes R requeridos: $($rPackages -join ', ')" -ForegroundColor DarkGray
 if ($failures.Count -eq 0) {
   Write-Host 'Estado: correcto' -ForegroundColor Green
   Write-Host 'La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].' -ForegroundColor DarkGray
