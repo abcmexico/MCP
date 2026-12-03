@@ -30,6 +30,25 @@ $npm = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $node) { throw 'No se encontro Node.js LTS.' }
 if (-not $npm) { throw 'No se encontro npm.' }
 
+$nodeLts = (& $node.Source -p "process.release.lts || ''" 2>&1 | Out-String).Trim()
+if ([string]::IsNullOrWhiteSpace($nodeLts)) { throw 'Node.js instalado no corresponde a una version LTS.' }
+
+foreach ($toolName in @('git','quarto','julia')) {
+  $toolCommand = Get-Command $toolName -ErrorAction SilentlyContinue
+  if (-not $toolCommand) { throw "$toolName no esta disponible." }
+  & $toolCommand.Source --version | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "$toolName no responde correctamente." }
+}
+
+$rstudioCandidates = @(
+  (Join-Path $env:ProgramFiles 'RStudio\bin\rstudio.exe'),
+  (Join-Path $env:ProgramFiles 'RStudio\rstudio.exe'),
+  (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'RStudio\bin\rstudio.exe')
+)
+$rstudioPath = $rstudioCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $rstudioPath) { throw 'No se encontro rstudio.exe.' }
+
+
 $rscriptPath = $null
 $command = Get-Command Rscript -ErrorAction SilentlyContinue
 if ($command) {
