@@ -234,7 +234,10 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   $state | Add-Member -NotePropertyName codex_config_path -NotePropertyValue $codexResult.path -Force
   $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
 
-  Write-Host 'Instalacion promovida y conectada con Codex.' -ForegroundColor Green
+  & (Join-Path $targetRoot 'doctor.ps1')
+  if ($LASTEXITCODE -ne 0) { throw 'El diagnostico de la instalacion final fallo.' }
+
+  Write-Host 'Instalacion promovida, conectada y verificada.' -ForegroundColor Green
   Write-Host "Configuracion: $($codexResult.path)" -ForegroundColor Green
   Write-Host 'Reinicia Codex Desktop para cargar el MCP actualizado.' -ForegroundColor Green
 } catch {
