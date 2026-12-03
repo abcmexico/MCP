@@ -90,11 +90,12 @@ if ($LASTEXITCODE -ne 0) {
 
 Si una línea muestra un error, detén el proceso y no ejecutes las líneas siguientes manualmente. El diagnóstico se ejecuta desde la carpeta final, no desde la carpeta de clon.
 
-Si ya existe la instalación final, el instalador solicitará escribir exactamente:
+Si ya existe la instalación final, el instalador ofrece dos rutas:
 
-    RESPALDAR
+- RESPALDAR: conserva la instalación anterior y la reemplaza después de validar la nueva.
+- NO: solicita escribir CONTINUAR-SIN-RESPALDO y continúa bajo responsabilidad del usuario. En este modo no existe recuperación automática de la instalación anterior.
 
-La instalación anterior se conserva como respaldo. La nueva versión se prepara en una carpeta aislada y solo se promueve después de completar las validaciones.
+La nueva versión se prepara en una carpeta aislada y solo se promueve después de completar las validaciones. El respaldo de config.toml de Codex se conserva de todos modos.
 
 ## Configuración automática de Codex
 
