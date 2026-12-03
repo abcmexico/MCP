@@ -143,14 +143,30 @@ No necesitas abrir Notepad ni copiar manualmente el bloque.
 
 ## 7. Verificacion
 
-En PowerShell, ejecuta solamente estas dos líneas:
+En PowerShell, pega este bloque completo. Busca la instalación en las ubicaciones que usa el instalador y ejecuta el diagnóstico desde la carpeta encontrada:
 
 ~~~powershell
-Set-Location "$env:USERPROFILE\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local"
-.\doctor.ps1
+$posibles = @(
+  (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT\MCP\mcp-r-local'),
+  (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT\MCP\mcp-r-local'),
+  (Join-Path $env:USERPROFILE 'Documents\ChatGPT\MCP\mcp-r-local')
+)
+
+$instalacion = $posibles | Where-Object {
+  Test-Path -LiteralPath (Join-Path $_ 'doctor.ps1') -PathType Leaf
+} | Select-Object -First 1
+
+if ($instalacion) {
+  Set-Location -LiteralPath $instalacion
+  Write-Host "Instalación encontrada: $((Get-Location).Path)" -ForegroundColor Green
+  .\doctor.ps1
+} else {
+  Write-Host 'No encontré la instalación de mcp-r-local en las ubicaciones habituales.' -ForegroundColor Yellow
+  Write-Host 'Si aún no ejecutaste Instalar.ps1 desde la sección Instalación desde cero, vuelve a ese paso.'
+}
 ~~~
 
-Si OneDrive utiliza `Documents`, cambia `Documentos` por `Documents`. Después de ejecutar `doctor.ps1`, lee la salida que aparece en la consola. **No copies ni ejecutes los mensajes de salida que aparecen abajo; son solo un ejemplo de lo que debes ver.**
+Después, lee la salida de \`doctor.ps1\`. **No copies ni ejecutes los mensajes de ejemplo que aparecen abajo.**
 
 > Diagnostico MCP R Local: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local  
 > package.json y package-lock.json coinciden: SDK 1.20.2  
