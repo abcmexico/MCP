@@ -122,8 +122,8 @@ try {
   }
 
   $serverToml = (Join-Path $targetRoot 'server.js').Replace('\','/')
-  $inputToml = $stageInputDir.Replace('\','/')
-  $outputToml = $stageOutputDir.Replace('\','/')
+  $inputToml = (Join-Path $targetRoot 'entrada').Replace('\','/')
+  $outputToml = (Join-Path $targetRoot 'salidas').Replace('\','/')
   $libraryToml = (Join-Path $targetRoot 'R-library').Replace('\','/')
   $runtimeToml = (Join-Path $targetRoot 'runtime').Replace('\','/')
   $rscriptToml = $rscriptPath.Replace('\','/')
