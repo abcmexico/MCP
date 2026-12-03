@@ -1,77 +1,108 @@
-# MCP R Local — rama de prueba endurecida v2
+# MCP R Local
 
-Esta rama conecta Codex Desktop con RStudio visible en Windows 10 u 11. Está tropicalizada a partir del flujo de mcp-freecad-local y usa como referencia https://github.com/lerlerchan/rstudio-mcp-server.
+Este paquete conecta Codex Desktop con RStudio visible en Windows 10 u 11. Está tropicalizado al flujo de mcp-freecad-local y toma como referencia https://github.com/lerlerchan/rstudio-mcp-server.
 
-Rama de prueba:
+## Dónde pegar cada bloque
 
-    codex/mcp-r-local-hardening-v2
+- Los bloques marcados como PowerShell se pegan completos en una ventana nueva de PowerShell.
+- Las instrucciones para analizar datos se escriben en una conversación nueva de Codex.
+- No pegues las instrucciones de Codex en PowerShell ni en Notepad.
+- El código R enviado por Codex se ejecuta en la consola visible de RStudio mediante rstudioapi::sendToConsole.
+
+## Carpeta final
+
+El instalador busca Documentos o Documents y crea:
+
+    C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local
+
+Si OneDrive utiliza Documents, se usa esa variante. El clon de trabajo queda fuera de ChatGPT\MCP.
+
+## Requisitos
+
+- Windows 10 u 11.
+- Codex Desktop.
+- Git.
+- Node.js LTS y npm.
+- R y Rscript.
+- RStudio.
+- Conexión a Internet durante la instalación de dependencias.
 
 ## Instalación desde cero
 
-No uses una carpeta de clon anterior. Si existe, renómbrala para conservarla:
-
-~~~powershell
-$vieja = 'C:\Downloads\mcp-r-source'
-if (Test-Path $vieja) {
-  Rename-Item -LiteralPath $vieja -NewName ('mcp-r-source-incomplete-' + (Get-Date -Format yyyyMMdd-HHmmss))
-}
-~~~
-
-Abre una PowerShell nueva y ejecuta todo este bloque:
+Abre una ventana nueva de PowerShell y pega el siguiente bloque completo:
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
+
+$old = 'C:\Downloads\mcp-r-source'
+if (Test-Path $old) {
+  Rename-Item -LiteralPath $old -NewName ('mcp-r-source-incomplete-' + (Get-Date -Format yyyyMMdd-HHmmss))
+}
+
 $work = 'C:\Downloads\mcp-r-source'
-$branch = 'codex/mcp-r-local-hardening-v2'
 $repo = Join-Path $work 'MCP'
 
-if (Test-Path $work) { throw "La carpeta ya existe: $work. Usa otra carpeta o renómbrala." }
 New-Item -ItemType Directory -Path $work -Force | Out-Null
-git clone --branch $branch --depth 1 https://github.com/abcmexico/MCP.git $repo
+git clone --depth 1 https://github.com/abcmexico/MCP.git $repo
 
 $source = Join-Path $repo 'mcp-r-local'
-$required = @('manifest.json','package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R')
+$required = @(
+  'manifest.json',
+  'package.json',
+  'package-lock.json',
+  'server.js',
+  'Instalar.ps1',
+  'doctor.ps1',
+  'rstudio_bridge.R'
+)
+
 foreach ($name in $required) {
   if (-not (Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
-    throw "El clon está incompleto: falta $name. No continúes."
+    throw "El clon está incompleto: falta $name"
   }
 }
 
 Set-Location -LiteralPath $source
 Write-Host "Fuente verificada: $source" -ForegroundColor Green
+
 & .\Instalar.ps1
-if ($LASTEXITCODE -ne 0) { throw 'Instalar.ps1 no terminó correctamente.' }
+if ($LASTEXITCODE -ne 0) {
+  throw 'Instalar.ps1 falló. Detén el proceso.'
+}
+
 & .\doctor.ps1
-if ($LASTEXITCODE -ne 0) { throw 'El diagnóstico no aprobó la instalación.' }
+if ($LASTEXITCODE -ne 0) {
+  throw 'El diagnóstico no aprobó la instalación.'
+}
 ~~~
 
-Si una línea muestra un error, detén el proceso. No ejecutes las líneas siguientes manualmente.
+Si una línea muestra un error, detén el proceso y no ejecutes las líneas siguientes manualmente.
 
+Si ya existe la instalación final, el instalador solicitará escribir exactamente:
 
-## Qué se endureció en esta rama
+    RESPALDAR
 
-- El instalador prepara todo en una carpeta temporal aislada.
-- El destino final solo se reemplaza después de que npm, Node y R hayan sido verificados.
-- Una instalación existente se conserva como respaldo y se restaura si la promoción falla.
-- El puente exige un token y una identidad de sesión entre Node y RStudio; las solicitudes sin ambos valores se rechazan.
-- Se limitan a 20 los archivos de entrada, con máximo de 100 MiB por archivo y 64 KiB de código R.
-- El diagnóstico valida las versiones del SDK, las rutas generadas, el estado de instalación y los paquetes R privados.
+La instalación anterior se conserva como respaldo. La nueva versión se prepara en una carpeta aislada y solo se promueve después de completar las validaciones.
 
-## Conectar Codex automáticamente
+## Configuración automática de Codex
 
-El instalador actualiza automáticamente:
+Instalar.ps1 actualiza automáticamente:
 
     %USERPROFILE%\.codex\config.toml
 
-Antes de modificarlo crea una copia de respaldo con fecha. Conserva todos los demás MCP y reemplaza únicamente el bloque [mcp_servers.r]. Si detecta más de un bloque [mcp_servers.r], se detiene sin modificar la configuración.
+El instalador:
 
-Al terminar la instalación, reinicia Codex Desktop para cargar el MCP. No necesitas abrir Notepad ni copiar el bloque manualmente.
+1. Crea un respaldo de config.toml.
+2. Conserva todos los demás MCP.
+3. Inserta o reemplaza únicamente [mcp_servers.r].
+4. Se detiene sin modificar el archivo si encuentra bloques duplicados.
+5. Informa la ruta del respaldo y solicita reiniciar Codex Desktop.
 
-El diagnóstico confirma que la configuración automática contiene exactamente un bloque [mcp_servers.r].
+No necesitas abrir Notepad ni copiar manualmente el bloque.
 
-## Prueba visible
+## Verificar la instalación
 
-En una conversación nueva pide:
+Después de reiniciar Codex Desktop, abre una conversación nueva y escribe:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
@@ -80,35 +111,56 @@ Después ejecuta rstudio_health_check.
 Si RStudio está cerrado, usa rstudio_start_visible_session.
 ~~~
 
-Copia un CSV a la carpeta entrada de la instalación final. Después pide:
+La respuesta debe informar la instalación, el proceso visible de RStudio y el estado del puente.
+
+## Usar un CSV
+
+Copia el archivo CSV con el Explorador de archivos o desde PowerShell a:
+
+    C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local\entrada
+
+Después, en la conversación de Codex, escribe:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
 Ejecuta analizar_rstudio sobre entrada\data.csv.
 Calcula las filas y la suma de la primera columna.
-Guarda el resultado usando mcp_output_file("aceptacion.csv"), por ejemplo:
+Guarda el resultado usando:
 write.csv(resultado, mcp_output_file("aceptacion.csv"))
 Devuelve el resultado completo.
 ~~~
 
-La aceptación exige:
+El archivo generado queda dentro de la carpeta de salidas de la instalación. Las escrituras R solo se permiten mediante mcp_output_file con nombres de archivo seguros.
+
+La respuesta debe incluir:
 
 - mode: rstudio_visible
 - history_verified: true
 - original_integrity: verified
 
-El comando debe aparecer en la consola visible de RStudio mediante rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE).
+## Capacidades R
 
-## Si el clon no contiene mcp-r-local
+Las instrucciones para estas operaciones se escriben en Codex:
 
-No crees manualmente una carpeta vacía. Verifica que usaste la rama:
+- r_execute
+- r_list_packages
+- r_workspace_ls
+- r_test_package
+- r_document_package
+- r_check_package
+- r_build_package
+- inspeccionar_csv
 
-    codex/mcp-r-local-hardening-v2
+El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola visible de RStudio con execute=TRUE y echo=TRUE.
 
-Y que el clon se hizo con:
+## Solución de problemas
 
-    git clone --branch codex/mcp-r-local-hardening-v2 --depth 1 https://github.com/abcmexico/MCP.git
+- Si falta mcp-r-local, confirma que clonaste https://github.com/abcmexico/MCP.git y que la ruta termina en mcp-r-local.
+- Si falta Node.js, npm, R o RStudio, instala el requisito y vuelve a ejecutar Instalar.ps1.
+- Si el diagnóstico indica bloques duplicados, corrige config.toml manualmente o restaura el respaldo creado por el instalador.
+- Si RStudio permanece abierto desde una sesión anterior de Codex, ciérralo y vuelve a solicitar rstudio_start_visible_session.
+- Conserva la ventana de PowerShell y el mensaje completo de cualquier error.
 
 ## Seguridad y licencia
 
-El instalador actualiza .codex\config.toml automáticamente y conserva un respaldo junto al archivo. Las instalaciones existentes requieren RESPALDAR y se conservan como copia recuperable. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. Si una etapa falla, no continúes pegando comandos posteriores. El proyecto upstream declara MIT; consulta UPSTREAM.md.
+La instalación utiliza staging, respaldo, rollback, dependencias fijadas, límites de entrada y un token de sesión entre Node y RStudio. El proyecto upstream declara licencia MIT; consulta UPSTREAM.md.
