@@ -6,7 +6,10 @@ const required = [
   "rstudio_health_check",
   "rstudio_start_visible_session",
   "analizar_rstudio",
-  "rstudioapi::sendToConsole"
+  "rstudioapi::sendToConsole",
+  "MCP_R_LOCAL_BRIDGE_TOKEN",
+  "MAX_CODE_BYTES",
+  "MAX_INPUT_FILE_BYTES"
 ];
 const missing = required.filter(item => !server.includes(item));
 if (missing.length) {
