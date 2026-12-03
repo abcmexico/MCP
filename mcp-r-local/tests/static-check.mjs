@@ -3,6 +3,7 @@ import fs from "node:fs";
 const root = new URL("..", import.meta.url);
 const server = fs.readFileSync(new URL("server.js", root), "utf8");
 const bridge = fs.readFileSync(new URL("rstudio_bridge.R", root), "utf8");
+const inspector = fs.readFileSync(new URL("validar-inspector.ps1", root), "utf8");
 
 const serverRequired = [
   "mcp_r_local_health_check",
@@ -17,7 +18,11 @@ const serverRequired = [
   "mcp_output_file <- function",
   "mcp_output_file\\s*\\(",
   "mcp_env <- new.env",
-  "envir=mcp_env"
+  "envir=mcp_env",
+  "r_environment_health_check",
+  "r_environment_update",
+  "testedCompatibility",
+  "loadPersistentValue"
 ];
 const bridgeRequired = [
   "MCP_R_LOCAL_BRIDGE_TOKEN",
@@ -29,7 +34,8 @@ const bridgeRequired = [
 
 const missing = [
   ...serverRequired.filter(item => !server.includes(item)),
-  ...bridgeRequired.filter(item => !bridge.includes(item))
+  ...bridgeRequired.filter(item => !bridge.includes(item)),
+  ...["@modelcontextprotocol/inspector", "--cli", "tools/list", "No ejecuta herramientas R"].filter(item => !inspector.includes(item))
 ];
 if (missing.length) {
   console.error("Faltan elementos del contrato:", missing.join(", "));
