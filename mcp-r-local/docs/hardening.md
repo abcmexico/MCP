@@ -21,7 +21,8 @@ Este paquete aplica estos controles:
 17. La ejecución analiza primero una sesión visible; si no existe, puede iniciar RStudio automáticamente con el proyecto MCP. Una ventana visible sin puente no se cierra ni se secuestra.
 18. El diagnóstico verifica R/RStudio, Quarto, Julia, los paquetes R requeridos y opcionales, Git, Node.js LTS y npm.
 19. Las versiones instaladas se comparan con fuentes oficiales y con una referencia explícita de compatibilidad; la consulta no actualiza componentes.
-20. La actualización confirmada solo cubre R y RStudio, descarga hosts oficiales y abre instaladores interactivos; no usa modo silencioso ni cierra RStudio.
-21. MCP Inspector es opcional y solo valida initialize/tools/list; no ejecuta herramientas R ni inicia RStudio.
+20. R, RStudio, Quarto y Julia admiten actualización tras confirmación explícita. Se validan fuentes oficiales y SHA-256 antes de abrir los instaladores interactivos.
+21. Solo la actualización de R/RStudio requiere que RStudio esté cerrado; el MCP no cierra procesos.
+22. MCP Inspector es opcional y solo valida initialize/tools/list; no ejecuta herramientas R ni inicia RStudio.
 
 Si una etapa falla, conserva la ventana de PowerShell y el mensaje completo. No continúes pegando comandos posteriores.
