@@ -10,7 +10,8 @@
     "rstudio_bridge.R",
     ".Rprofile.mcp-r-local",
     "MCP-R-Local.Rproj",
-    "validar-inspector.ps1"
+    "validar-inspector.ps1",
+    "validar-lock.mjs"
   ],
   "compatibility_reference": {
     "r": "4.6.1",
