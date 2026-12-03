@@ -385,7 +385,11 @@ async function visibleExecution(code, inputFiles) {
       "input_dir <- " + jsonString(staged.staged),
       "output_dir <- " + jsonString(outputDir),
       "mcp_output_file <- function(name) {",
-      "  if (!is.character(name) || length(name) != 1 || !grepl('^[A-Za-z0-9._-]+
+      "  if (!is.character(name) || length(name) != 1 || !grepl(\"^[A-Za-z0-9._-]+$\", name)) stop(\"Nombre de salida no permitido\")",
+      "  file.path(output_dir, name)",
+      "}",
+      "input_files <- c(" + filesVector + ")",
+      "response_file <- " + jsonString(responseFile),
       "mcp_user_code <- " + jsonString(codeText),
       "mcp_payload <- tryCatch({",
       "  mcp_output <- capture.output({ mcp_value <- eval(parse(text=mcp_user_code), envir=.GlobalEnv) })",
