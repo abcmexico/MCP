@@ -11,11 +11,13 @@ const serverRequired = [
   "analizar_rstudio",
   "rstudioapi::sendToConsole",
   "MCP_R_LOCAL_BRIDGE_TOKEN",
+  "MCP_R_LOCAL_BRIDGE_ID",
   "MAX_CODE_BYTES",
   "MAX_INPUT_FILE_BYTES"
 ];
 const bridgeRequired = [
   "MCP_R_LOCAL_BRIDGE_TOKEN",
+  "MCP_R_LOCAL_BRIDGE_ID",
   "authorized <-",
   "invalid_bridge_token",
   "rstudioapi::sendToConsole(request$code, execute = TRUE, echo = TRUE"
