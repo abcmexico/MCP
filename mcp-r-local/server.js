@@ -1,3 +1,4 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -19,17 +20,39 @@ const rLibrary = path.resolve(process.env.MCP_R_LOCAL_R_LIBRARY || path.join(pac
 const rstudioRoot = path.join(runtimeRoot, "rstudio");
 const requestRoot = path.join(rstudioRoot, "requests");
 const bridgeStateFile = path.join(rstudioRoot, "bridge-state.json");
+const bridgeTokenFile = path.join(rstudioRoot, "bridge-token.txt");
+const bridgeIdFile = path.join(rstudioRoot, "bridge-id.txt");
 const profileFile = path.join(packageRoot, ".Rprofile.mcp-r-local");
 const bridgeScript = path.join(packageRoot, "rstudio_bridge.R");
 const projectFile = path.join(packageRoot, "MCP-R-Local.Rproj");
-const bridgeToken = process.env.MCP_R_LOCAL_BRIDGE_TOKEN || crypto.randomBytes(32).toString("hex");
-const bridgeId = crypto.randomUUID();
+function loadPersistentValue(file, create) {
+  try {
+    const value = fsSync.readFileSync(file, "utf8").trim();
+    if (value) return value;
+  } catch {}
+  const value = create();
+  try {
+    fsSync.mkdirSync(path.dirname(file), { recursive: true });
+    fsSync.writeFileSync(file, value, { encoding: "utf8", mode: 0o600 });
+  } catch {}
+  return value;
+}
+
+const bridgeToken = process.env.MCP_R_LOCAL_BRIDGE_TOKEN ||
+  loadPersistentValue(bridgeTokenFile, () => crypto.randomBytes(32).toString("hex"));
+const bridgeId = process.env.MCP_R_LOCAL_BRIDGE_ID ||
+  loadPersistentValue(bridgeIdFile, () => crypto.randomUUID());
+const testedCompatibility = {
+  r: "4.6.1",
+  rstudio: "2026.09.0+174",
+  platform: "Windows 10/11"
+};
 const MAX_CODE_BYTES = 64 * 1024;
 const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
-  { name: "mcp-r-local", version: "0.7.0" },
+  { name: "mcp-r-local", version: "0.8.0" },
   { capabilities: { tools: {} } }
 );
 
@@ -48,6 +71,22 @@ const tools = [
     name: "rstudio_health_check",
     description: "Detecta RStudio visible, procesos ocultos y puente.",
     inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "r_environment_health_check",
+    description: "Detecta R y RStudio, compara versiones oficiales y reporta compatibilidad.",
+    inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "r_environment_update",
+    description: "Prepara una actualizacion oficial solo con confirmacion explicita.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        component: { type: "string", enum: ["r", "rstudio", "both"] },
+        confirm: { type: "boolean" }
+      }
+    }
   },
   {
     name: "rstudio_start_visible_session",
@@ -72,7 +111,8 @@ const tools = [
       type: "object",
       properties: {
         code: { type: "string" },
-        input_files: { type: "array", items: { type: "string" } }
+        input_files: { type: "array", items: { type: "string" } },
+        auto_start: { type: "boolean" }
       },
       required: ["code"]
     }
@@ -82,7 +122,7 @@ const tools = [
     description: "Alias de ejecución R visible.",
     inputSchema: {
       type: "object",
-      properties: { code: { type: "string" } },
+      properties: { code: { type: "string" }, auto_start: { type: "boolean" } },
       required: ["code"]
     }
   },
@@ -248,6 +288,223 @@ async function findRStudio() {
   return null;
 }
 
+async function findRscript() {
+  const candidates = [];
+  if (process.env.RSCRIPT) candidates.push(process.env.RSCRIPT);
+  if (process.env.R_HOME) {
+    candidates.push(path.join(process.env.R_HOME, "bin", "Rscript.exe"));
+    candidates.push(path.join(process.env.R_HOME, "bin", "Rscript"));
+  }
+  for (const candidate of candidates) {
+    try {
+      await fs.access(candidate);
+      return candidate;
+    } catch {}
+  }
+  return process.platform === "win32" ? "Rscript.exe" : "Rscript";
+}
+
+function parseVersion(text) {
+  const match = String(text || "").match(/(\d+\.\d+\.\d+(?:\+\d+)?)/);
+  return match ? match[1] : null;
+}
+
+function compareVersions(left, right) {
+  const a = String(left || "").split(/[.+-]/).map(value => Number(value) || 0);
+  const b = String(right || "").split(/[.+-]/).map(value => Number(value) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] || 0) > (b[index] || 0)) return 1;
+    if ((a[index] || 0) < (b[index] || 0)) return -1;
+  }
+  return 0;
+}
+
+async function detectRVersion() {
+  const executable = await findRscript();
+  try {
+    const response = await executeProcess(executable, ["--version"], { timeoutMs: 10000 });
+    const raw = [response.stdout, response.stderr].join("\n").trim();
+    return {
+      installed: response.code === 0,
+      executable,
+      version: parseVersion(raw),
+      raw: raw.slice(0, 300)
+    };
+  } catch (error) {
+    return { installed: false, executable, version: null, error: error.message };
+  }
+}
+
+async function detectRStudioVersion(executable) {
+  if (!executable || process.platform !== "win32") {
+    return { installed: Boolean(executable), executable, version: null };
+  }
+  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_VERSION_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; (Get-Item -LiteralPath $p).VersionInfo.ProductVersion";
+  try {
+    const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+      timeoutMs: 10000,
+      env: { MCP_R_LOCAL_VERSION_TARGET: executable }
+    });
+    const raw = response.stdout.trim();
+    return { installed: response.code === 0, executable, version: parseVersion(raw), raw: raw.slice(0, 100) };
+  } catch (error) {
+    return { installed: false, executable, version: null, error: error.message };
+  }
+}
+
+async function fetchOfficialPage(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return await response.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function officialVersions() {
+  const latest = { r: null, rstudio: null, errors: [] };
+  try {
+    const page = await fetchOfficialPage("https://cran.r-project.org/bin/windows/base/index.html");
+    const match = page.match(/R-(\d+\.\d+\.\d+)-win\.exe/i);
+    if (match) {
+      latest.r = {
+        version: match[1],
+        url: "https://cran.r-project.org/bin/windows/base/R-" + match[1] + "-win.exe",
+        source: "CRAN"
+      };
+    } else {
+      latest.errors.push("No se encontro la version estable de R en CRAN.");
+    }
+  } catch (error) {
+    latest.errors.push("CRAN: " + error.message);
+  }
+  try {
+    const page = await fetchOfficialPage("https://docs.posit.co/ide/user/download.html");
+    const versionMatch = page.match(/Installers for RStudio\s+(\d{4}\.\d+\.\d+)/i);
+    const urlMatch = page.match(/https:\/\/download1\.rstudio\.org\/electron\/windows\/RStudio-[^"]+\.exe/i);
+    if (versionMatch && urlMatch) {
+      latest.rstudio = {
+        version: versionMatch[1],
+        url: urlMatch[0],
+        source: "Posit"
+      };
+    } else {
+      latest.errors.push("No se encontro la version estable de RStudio en Posit.");
+    }
+  } catch (error) {
+    latest.errors.push("Posit: " + error.message);
+  }
+  return latest;
+}
+
+async function environmentStatus() {
+  const r = await detectRVersion();
+  const rstudioExecutable = await findRStudio();
+  const rstudio = await detectRStudioVersion(rstudioExecutable);
+  const latest = await officialVersions();
+  const components = {
+    r: {
+      installed: r.installed,
+      installed_version: r.version,
+      executable: r.executable,
+      tested_reference: testedCompatibility.r,
+      latest_stable: latest.r?.version || null,
+      update_available: Boolean(r.version && latest.r?.version && compareVersions(r.version, latest.r.version) < 0)
+    },
+    rstudio: {
+      installed: rstudio.installed,
+      installed_version: rstudio.version,
+      executable: rstudio.executable,
+      tested_reference: testedCompatibility.rstudio,
+      latest_stable: latest.rstudio?.version || null,
+      update_available: Boolean(rstudio.version && latest.rstudio?.version && compareVersions(rstudio.version, latest.rstudio.version) < 0)
+    }
+  };
+  return {
+    ok: components.r.installed && components.rstudio.installed,
+    checked_at: new Date().toISOString(),
+    tested_reference: testedCompatibility,
+    components,
+    official_sources: {
+      r: latest.r,
+      rstudio: latest.rstudio
+    },
+    official_check_errors: latest.errors,
+    requires_confirmation_for_update: Object.values(components).some(item => item.update_available)
+  };
+}
+
+async function downloadOfficialInstaller(component, source) {
+  if (!source?.url) throw new Error("No hay instalador oficial disponible para " + component + ".");
+  const parsed = new URL(source.url);
+  const allowedHosts = component === "r"
+    ? ["cran.r-project.org"]
+    : ["download1.rstudio.org"];
+  if (!allowedHosts.includes(parsed.hostname)) throw new Error("Host no autorizado para el instalador oficial.");
+  const updatesRoot = path.join(runtimeRoot, "updates");
+  await fs.mkdir(updatesRoot, { recursive: true });
+  const fileName = path.basename(parsed.pathname);
+  const destination = path.join(updatesRoot, fileName);
+  const response = await fetch(source.url);
+  if (!response.ok) throw new Error("No se pudo descargar " + component + ": HTTP " + response.status);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length < 100000) throw new Error("El instalador descargado parece incompleto.");
+  await fs.writeFile(destination, buffer);
+  return destination;
+}
+
+async function launchInteractiveInstaller(file) {
+  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; Start-Process -FilePath $p";
+  const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+    timeoutMs: 10000,
+    env: { MCP_R_LOCAL_UPDATE_TARGET: file }
+  });
+  if (response.code !== 0) throw new Error("No se pudo abrir el instalador interactivo.");
+}
+
+async function updateEnvironment(component, confirm) {
+  const status = await environmentStatus();
+  const selected = component === "r" || component === "rstudio" ? [component] : ["r", "rstudio"];
+  const pending = selected.filter(name => status.components[name].update_available);
+  if (!pending.length) return { ok: true, stage: "up_to_date", status };
+  if (confirm !== true) {
+    return {
+      ok: false,
+      stage: "confirmation_required",
+      requires_confirmation: true,
+      message: "Hay actualizaciones disponibles. Confirma explicitamente antes de abrir instaladores.",
+      pending,
+      status
+    };
+  }
+  const processes = await processState();
+  if (processes.any_running) {
+    return {
+      ok: false,
+      stage: "close_rstudio_first",
+      requires_confirmation: true,
+      message: "Cierra RStudio antes de actualizar R o RStudio. El MCP no cerrara procesos.",
+      process_state: processes,
+      pending
+    };
+  }
+  const launched = [];
+  for (const name of pending) {
+    const file = await downloadOfficialInstaller(name, status.official_sources[name]);
+    await launchInteractiveInstaller(file);
+    launched.push({ component: name, installer: file, interactive: true });
+  }
+  return {
+    ok: true,
+    stage: "installers_opened",
+    message: "Los instaladores oficiales se abrieron de forma interactiva. Completa sus asistentes y vuelve a ejecutar r_environment_health_check.",
+    launched
+  };
+}
+
 async function bridgeState() {
   try {
     const stat = await fs.stat(bridgeStateFile);
@@ -297,9 +554,11 @@ async function health() {
     },
     next_action: processes.visible && bridge.active
       ? "Usa analizar_rstudio."
-      : processes.any_running
-        ? "Revisa los PID; no se cerró ninguna sesión."
-        : "Usa rstudio_start_visible_session."
+      : processes.visible
+        ? "Abre MCP-R-Local.Rproj o reinicia RStudio para cargar el puente; no se cerro la sesion."
+        : processes.any_running
+          ? "Revisa los PID; no se cerró ninguna sesión."
+          : "Usa analizar_rstudio; el inicio visible es automatico."
   };
 }
 
@@ -364,14 +623,63 @@ function allowedCode(code) {
   return true;
 }
 
-async function visibleExecution(code, inputFiles) {
+async function startVisibleSession(confirm = false) {
+  const current = await health();
+  if (current.rstudio.bridge_active) return { ok: true, stage: "ready", already_ready: true, rstudio: current.rstudio };
+  if (current.rstudio.process_state.visible) {
+    return {
+      ok: false,
+      stage: "visible_session_unmanaged",
+      requires_action: "open_project_or_restart",
+      message: "Existe una ventana visible de RStudio, pero no tiene cargado el puente MCP. No se cerrara ni modificara esa sesion.",
+      rstudio: current.rstudio
+    };
+  }
+  if (current.rstudio.process_state.any_running && !confirm) {
+    return { ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state };
+  }
+  if (current.rstudio.process_state.any_running && confirm) await stopHidden(current.rstudio.process_state);
+  const executable = await findRStudio();
+  if (!executable) return { ok: false, stage: "locate_rstudio", message: "No se encontro rstudio.exe." };
+  await fs.mkdir(requestRoot, { recursive: true });
+  const child = spawn(executable, [projectFile], {
+    detached: true,
+    windowsHide: false,
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      R_PROFILE_USER: profileFile,
+      MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
+      MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
+      MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
+      MCP_R_LOCAL_BRIDGE_ID: bridgeId,
+      R_LIBS_USER: rLibrary
+    }
+  });
+  child.unref();
+  const ready = await waitForBridge();
+  return { ok: ready.rstudio.bridge_active, stage: ready.rstudio.bridge_active ? "ready" : "timeout", rstudio: ready.rstudio };
+}
+
+async function ensureVisibleBridge(autoStart = true) {
+  const current = await health();
+  if (current.rstudio.bridge_active) return current;
+  if (current.rstudio.process_state.visible) {
+    throw new Error("RStudio esta visible, pero la sesion no tiene el puente MCP. No se cerro; abre MCP-R-Local.Rproj o reinicia RStudio para cargarlo.");
+  }
+  if (!autoStart) throw new Error("RStudio no esta visible y el inicio automatico fue desactivado.");
+  const started = await startVisibleSession(false);
+  if (!started.ok) throw new Error(started.message || started.stage);
+  return health();
+}
+
+async function visibleExecution(code, inputFiles, autoStart = true) {
   const codeText = String(code || "");
   if (Buffer.byteLength(codeText, "utf8") > MAX_CODE_BYTES) {
     throw new Error("El código excede el límite de 64 KiB.");
   }
   if (!allowedCode(codeText)) throw new Error("El código contiene una operación bloqueada.");
-  const current = await health();
-  if (!current.rstudio.bridge_active) throw new Error("RStudio no está visible o el puente no está activo.");
+  const current = await ensureVisibleBridge(autoStart);
   const staged = await stageInputs(inputFiles || []);
   try {
     const id = crypto.randomUUID();
@@ -460,35 +768,15 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       tools: tools.map(tool => tool.name)
     });
     if (name === "rstudio_health_check") return result((await health()).rstudio);
+    if (name === "r_environment_health_check") return result(await environmentStatus());
+    if (name === "r_environment_update") {
+      const update = await updateEnvironment(args.component || "both", args.confirm === true);
+      const nonErrorStages = ["confirmation_required", "close_rstudio_first", "up_to_date"];
+      return result(update, !update.ok && !nonErrorStages.includes(update.stage));
+    }
     if (name === "rstudio_start_visible_session") {
-      const current = await health();
-      const confirm = args.confirm === true;
-      if (current.rstudio.bridge_active) return result({ ok: true, stage: "ready", already_ready: true });
-      if (current.rstudio.process_state.visible) return result({ ok: false, stage: "visible_session_present", message: "Existe una ventana visible; no se cerró." }, true);
-      if (current.rstudio.process_state.any_running && !confirm) {
-        return result({ ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state }, false);
-      }
-      if (current.rstudio.process_state.any_running && confirm) await stopHidden(current.rstudio.process_state);
-      const executable = await findRStudio();
-      if (!executable) return result({ ok: false, stage: "locate_rstudio", message: "No se encontró rstudio.exe." }, true);
-      await fs.mkdir(requestRoot, { recursive: true });
-      const child = spawn(executable, [projectFile], {
-        detached: true,
-        windowsHide: false,
-        stdio: "ignore",
-        env: {
-          ...process.env,
-          R_PROFILE_USER: profileFile,
-          MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
-          MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
-          MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
-          MCP_R_LOCAL_BRIDGE_ID: bridgeId,
-          R_LIBS_USER: rLibrary
-        }
-      });
-      child.unref();
-      const ready = await waitForBridge();
-      return result({ ok: ready.rstudio.bridge_active, stage: ready.rstudio.bridge_active ? "ready" : "timeout", rstudio: ready.rstudio }, !ready.rstudio.bridge_active);
+      const started = await startVisibleSession(args.confirm === true);
+      return result(started, !started.ok && !["confirmation_required", "visible_session_unmanaged"].includes(started.stage));
     }
     if (name === "rstudio_reset_stale_session") {
       const current = await health();
@@ -499,7 +787,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     }
     if (name === "analizar_rstudio" || name === "r_execute") {
       const code = String(args.code || "");
-      return result(await visibleExecution(code, args.input_files || []));
+      return result(await visibleExecution(code, args.input_files || [], args.auto_start !== false));
     }
     if (name === "r_test_package") {
       const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::test(" + JSON.stringify(String(args.package_path)) + ")";
