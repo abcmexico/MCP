@@ -106,6 +106,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "npm ci terminó con código $LASTEXITCODE." }
     & node --check (Join-Path $stageRoot 'server.js')
     if ($LASTEXITCODE -ne 0) { throw 'node --check server.js falló.' }
+    & npm test
+    if ($LASTEXITCODE -ne 0) { throw 'La prueba estática de npm falló.' }
   } finally {
     Pop-Location
   }
