@@ -142,23 +142,21 @@ No necesitas abrir Notepad ni copiar manualmente el bloque.
 
 ## 7. Verificacion
 
-Abre PowerShell en la carpeta final y ejecuta:
+En PowerShell, ejecuta solamente estas dos líneas:
 
 ~~~powershell
 Set-Location "$env:USERPROFILE\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local"
 .\doctor.ps1
 ~~~
 
-Si OneDrive utiliza `Documents`, cambia `Documentos` por `Documents`. El diagnóstico debe terminar con `Estado: correcto` y mostrar estas confirmaciones:
+Si OneDrive utiliza `Documents`, cambia `Documentos` por `Documents`. Después de ejecutar `doctor.ps1`, lee la salida que aparece en la consola. **No copies ni ejecutes los mensajes de salida que aparecen abajo; son solo un ejemplo de lo que debes ver.**
 
-~~~text
-Diagnostico MCP R Local: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local
-package.json y package-lock.json coinciden: SDK 1.20.2
-Paquetes R requeridos: jsonlite, later, rstudioapi, devtools, roxygen2
-Estado: correcto
-La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].
-MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).
-~~~
+> Diagnostico MCP R Local: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local  
+> package.json y package-lock.json coinciden: SDK 1.20.2  
+> Paquetes R requeridos: jsonlite, later, rstudioapi, devtools, roxygen2  
+> Estado: correcto  
+> La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].  
+> MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).
 
 La ruta y la versión del SDK pueden variar. El diagnóstico también comprueba Node.js LTS, npm, Git, Quarto, Julia, R/Rscript, RStudio, los paquetes R requeridos, las dependencias Node, la configuración de Codex y el estado de instalación. Si falta un requisito obligatorio, aparecerá `Estado: incompleto` con el elemento que falta; detente y conserva ese mensaje.
 
