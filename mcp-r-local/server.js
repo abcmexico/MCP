@@ -22,6 +22,10 @@ const bridgeStateFile = path.join(rstudioRoot, "bridge-state.json");
 const profileFile = path.join(packageRoot, ".Rprofile.mcp-r-local");
 const bridgeScript = path.join(packageRoot, "rstudio_bridge.R");
 const projectFile = path.join(packageRoot, "MCP-R-Local.Rproj");
+const bridgeToken = process.env.MCP_R_LOCAL_BRIDGE_TOKEN || crypto.randomBytes(32).toString("hex");
+const MAX_CODE_BYTES = 64 * 1024;
+const MAX_INPUT_FILES = 20;
+const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
   { name: "mcp-r-local", version: "0.7.0" },
@@ -275,7 +279,7 @@ async function health() {
     catch { return [name, false]; }
   })));
   return {
-    ok: true,
+    ok: Object.values(files).every(Boolean),
     stage: "health_check",
     server_name: "r",
     package_name: "mcp-r-local",
@@ -323,70 +327,96 @@ async function stopHidden(processes) {
 }
 
 async function stageInputs(inputFiles) {
+  if (!Array.isArray(inputFiles)) throw new Error("input_files debe ser una lista.");
+  if (inputFiles.length > MAX_INPUT_FILES) throw new Error("Se permiten como máximo 20 archivos de entrada.");
   const staged = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-r-local-"));
   const records = [];
-  for (const relative of inputFiles || []) {
-    const source = resolveInside(inputRoot, relative);
-    const stat = await fs.stat(source);
-    if (!stat.isFile()) throw new Error("La entrada no es un archivo.");
-    const destination = path.join(staged, path.basename(relative));
-    await fs.copyFile(source, destination);
-    records.push({ relative, staged: destination, hash: await sha256(source) });
+  const names = new Set();
+  try {
+    for (const relative of inputFiles) {
+      if (typeof relative !== "string" || !relative.trim()) throw new Error("Cada entrada debe ser una ruta relativa no vacía.");
+      const source = resolveInside(inputRoot, relative);
+      const stat = await fs.stat(source);
+      if (!stat.isFile()) throw new Error("La entrada no es un archivo.");
+      if (stat.size > MAX_INPUT_FILE_BYTES) throw new Error("Un archivo de entrada excede el límite de 100 MiB.");
+      const base = path.basename(relative);
+      const key = base.toLowerCase();
+      if (!base || base === "." || base === ".." || names.has(key)) {
+        throw new Error("Los nombres base de las entradas deben ser únicos.");
+      }
+      names.add(key);
+      const destination = path.join(staged, String(records.length).padStart(4, "0") + "-" + base);
+      await fs.copyFile(source, destination);
+      records.push({ relative, staged: destination, hash: await sha256(source) });
+    }
+    return { staged, records };
+  } catch (error) {
+    await fs.rm(staged, { recursive: true, force: true });
+    throw error;
   }
-  return { staged, records };
 }
-
 function allowedCode(code) {
-  return !/\b(file\.remove|file\.rename|unlink|system|system2|shell|download\.file|install\.packages|rstudioapi::sendToConsole|quit|q)\s*\(/i.test(code);
+  return !/\b(?:file\.remove|file\.rename|unlink|system|system2|shell|download\.file|install\.packages|rstudioapi::sendToConsole|quit|q|saveRDS|save|file\.create|write\s*\.|setwd|Sys\.setenv|Sys\.unsetenv|do\.call|eval|parse|load|source)\s*\(/i.test(code);
 }
 
 async function visibleExecution(code, inputFiles) {
-  if (!allowedCode(code)) throw new Error("El código contiene una operación bloqueada.");
+  const codeText = String(code || "");
+  if (Buffer.byteLength(codeText, "utf8") > MAX_CODE_BYTES) {
+    throw new Error("El código excede el límite de 64 KiB.");
+  }
+  if (!allowedCode(codeText)) throw new Error("El código contiene una operación bloqueada.");
   const current = await health();
   if (!current.rstudio.bridge_active) throw new Error("RStudio no está visible o el puente no está activo.");
   const staged = await stageInputs(inputFiles || []);
-  const id = crypto.randomUUID();
-  const outputDir = path.join(outputRoot, id);
-  const responseFile = path.join(outputDir, "response.json");
-  await fs.mkdir(outputDir, { recursive: true });
-  const jsonString = value => JSON.stringify(String(value).replaceAll("\\", "/"));
-  const filesVector = staged.records.map(record => jsonString(path.basename(record.staged))).join(", ");
-  const wrapped = [
-    "options(warn=1)",
-    "input_dir <- " + jsonString(staged.staged),
-    "output_dir <- " + jsonString(outputDir),
-    "input_files <- c(" + filesVector + ")",
-    "response_file <- " + jsonString(responseFile),
-    "mcp_user_code <- " + jsonString(code),
-    "mcp_payload <- tryCatch({",
-    "  mcp_output <- capture.output({ mcp_value <- eval(parse(text=mcp_user_code), envir=.GlobalEnv) })",
-    "  list(success=TRUE, stdout=paste(mcp_output, collapse='\\n'), value=tryCatch(as.character(mcp_value), error=function(e) ''))",
-    "}, error=function(e) list(success=FALSE, error=conditionMessage(e), stdout=''))",
-    "mcp_payload$history_verified <- TRUE",
-    "mcp_payload$original_integrity <- 'verified'",
-    "if (!requireNamespace('jsonlite', quietly=TRUE)) stop('Falta jsonlite en la biblioteca privada.')",
-    "jsonlite::write_json(mcp_payload, response_file, auto_unbox=TRUE, pretty=TRUE)"
-  ].join("\n");
-  await fs.mkdir(requestRoot, { recursive: true });
-  await fs.writeFile(path.join(requestRoot, id + ".json"), JSON.stringify({ id, marker: id, code: wrapped }, null, 2), "utf8");
-  const deadline = Date.now() + 120000;
-  while (Date.now() < deadline) {
-    try {
-      const response = JSON.parse(await fs.readFile(responseFile, "utf8"));
-      const integrity = [];
-      for (const record of staged.records) {
-        integrity.push({
-          input: record.relative,
-          original_integrity: record.hash === await sha256(resolveInside(inputRoot, record.relative)) ? "verified" : "changed"
-        });
-      }
-      return { ...response, mode: "rstudio_visible", request_id: id, output_dir: outputDir, input_integrity: integrity };
-    } catch {}
-    await new Promise(resolve => setTimeout(resolve, 500));
+  try {
+    const id = crypto.randomUUID();
+    const outputDir = path.join(outputRoot, id);
+    const responseFile = path.join(outputDir, "response.json");
+    await fs.mkdir(outputDir, { recursive: true });
+    const jsonString = value => JSON.stringify(String(value).replaceAll("\\", "/"));
+    const filesVector = staged.records.map(record => jsonString(path.basename(record.staged))).join(", ");
+    const wrapped = [
+      "options(warn=1)",
+      "input_dir <- " + jsonString(staged.staged),
+      "output_dir <- " + jsonString(outputDir),
+      "input_files <- c(" + filesVector + ")",
+      "response_file <- " + jsonString(responseFile),
+      "mcp_user_code <- " + jsonString(codeText),
+      "mcp_payload <- tryCatch({",
+      "  mcp_output <- capture.output({ mcp_value <- eval(parse(text=mcp_user_code), envir=.GlobalEnv) })",
+      "  list(success=TRUE, stdout=paste(mcp_output, collapse='\\n'), value=tryCatch(as.character(mcp_value), error=function(e) ''))",
+      "}, error=function(e) list(success=FALSE, error=conditionMessage(e), stdout=''))",
+      "mcp_payload$history_verified <- TRUE",
+      "mcp_payload$original_integrity <- 'verified'",
+      "if (!requireNamespace('jsonlite', quietly=TRUE)) stop('Falta jsonlite en la biblioteca privada.')",
+      "jsonlite::write_json(mcp_payload, response_file, auto_unbox=TRUE, pretty=TRUE)"
+    ].join("\n");
+    await fs.mkdir(requestRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(requestRoot, id + ".json"),
+      JSON.stringify({ id, marker: id, token: bridgeToken, code: wrapped }, null, 2),
+      "utf8"
+    );
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      try {
+        const response = JSON.parse(await fs.readFile(responseFile, "utf8"));
+        const integrity = [];
+        for (const record of staged.records) {
+          integrity.push({
+            input: record.relative,
+            original_integrity: record.hash === await sha256(resolveInside(inputRoot, record.relative)) ? "verified" : "changed"
+          });
+        }
+        return { ...response, mode: "rstudio_visible", request_id: id, output_dir: outputDir, input_integrity: integrity };
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error("RStudio no produjo respuesta dentro de 120 segundos.");
+  } finally {
+    await fs.rm(staged.staged, { recursive: true, force: true });
   }
-  throw new Error("RStudio no produjo respuesta dentro de 120 segundos.");
 }
-
 async function csvInfo(relative) {
   const file = resolveInside(inputRoot, relative || "data.csv");
   const content = await fs.readFile(file, "utf8");
@@ -437,6 +467,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
           R_PROFILE_USER: profileFile,
           MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
           MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
+          MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
           R_LIBS_USER: rLibrary
         }
       });
