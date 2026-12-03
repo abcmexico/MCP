@@ -45,6 +45,11 @@ const bridgeId = process.env.MCP_R_LOCAL_BRIDGE_ID ||
 const testedCompatibility = {
   r: "4.6.1",
   rstudio: "2026.09.0+174",
+  quarto: "1.10.19",
+  julia: "1.12.7",
+  git: "2.56.0",
+  node: "24.14.0",
+  npm: "11.9.0",
   platform: "Windows 10/11"
 };
 const requiredRPackages = ["jsonlite", "later", "rstudioapi"];
