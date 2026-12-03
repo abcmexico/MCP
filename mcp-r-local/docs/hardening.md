@@ -17,5 +17,11 @@ Este paquete aplica estos controles:
 13. Se bloquean operaciones destructivas, instalación de paquetes, ejecución de procesos y carga dinámica en el código enviado; las escrituras solo pueden usar mcp_output_file() con un nombre seguro dentro de salidas.
 14. No se cierran sesiones visibles automáticamente y las sesiones ocultas requieren confirmación.
 15. El instalador actualiza automáticamente .codex\config.toml después de validar el paquete, respalda el archivo y reemplaza solo un bloque [mcp_servers.r].
+16. El puente conserva localmente su identidad para intentar reutilizar una sesión visible entre reinicios, sin exponer el token en las respuestas.
+17. La ejecución analiza primero una sesión visible; si no existe, puede iniciar RStudio automáticamente con el proyecto MCP. Una ventana visible sin puente no se cierra ni se secuestra.
+18. El diagnóstico verifica R/RStudio, Quarto, Julia, los paquetes R requeridos y opcionales, Git, Node.js LTS y npm.
+19. Las versiones instaladas se comparan con fuentes oficiales y con una referencia explícita de compatibilidad; la consulta no actualiza componentes.
+20. La actualización confirmada solo cubre R y RStudio, descarga hosts oficiales y abre instaladores interactivos; no usa modo silencioso ni cierra RStudio.
+21. MCP Inspector es opcional y solo valida initialize/tools/list; no ejecuta herramientas R ni inicia RStudio.
 
 Si una etapa falla, conserva la ventana de PowerShell y el mensaje completo. No continúes pegando comandos posteriores.
