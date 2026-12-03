@@ -1,0 +1,5 @@
+# El instalador genera rutas reales.
+[mcp_servers.r]
+command = "node"
+args = ["C:/RUTA/AL/PAQUETE/mcp-r-local/server.js"]
+env = { MCP_R_LOCAL_INPUT = "C:/RUTA/AL/PAQUETE/mcp-r-local/entrada", MCP_R_LOCAL_OUTPUT = "C:/RUTA/AL/PAQUETE/mcp-r-local/salidas", MCP_R_LOCAL_R_LIBRARY = "C:/RUTA/AL/PAQUETE/mcp-r-local/R-library", MCP_R_LOCAL_RUNTIME = "C:/RUTA/AL/PAQUETE/mcp-r-local/runtime", RSCRIPT = "C:/Program Files/R/R-x.x.x/bin/x64/Rscript.exe" }
