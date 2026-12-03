@@ -11,7 +11,7 @@ Rama de prueba:
 No uses una carpeta de clon anterior. Si existe, renómbrala para conservarla:
 
 ~~~powershell
-$vieja = 'C:Downloadsmcp-r-source'
+$vieja = 'C:\Downloads\mcp-r-source'
 if (Test-Path $vieja) {
   Rename-Item -LiteralPath $vieja -NewName ('mcp-r-source-incomplete-' + (Get-Date -Format yyyyMMdd-HHmmss))
 }
@@ -21,7 +21,7 @@ Abre una PowerShell nueva y ejecuta todo este bloque:
 
 ~~~powershell
 $ErrorActionPreference = 'Stop'
-$work = 'C:Downloadsmcp-r-source'
+$work = 'C:\Downloads\mcp-r-source'
 $branch = 'codex/mcp-r-local-hardening'
 $repo = Join-Path $work 'MCP'
 
@@ -39,9 +39,9 @@ foreach ($name in $required) {
 
 Set-Location -LiteralPath $source
 Write-Host "Fuente verificada: $source" -ForegroundColor Green
-.Instalar.ps1
+& .\Instalar.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Instalar.ps1 no terminó correctamente.' }
-.doctor.ps1
+& .\doctor.ps1
 if ($LASTEXITCODE -ne 0) { throw 'El diagnóstico no aprobó la instalación.' }
 ~~~
 
@@ -52,13 +52,14 @@ Si una línea muestra un error, detén el proceso. No ejecutes las líneas sigui
 Desde la instalación final abre:
 
 ~~~powershell
-notepad .codex-mcp-r.toml
+Set-Location -LiteralPath 'C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local'
+notepad .\codex-mcp-r.toml
 ~~~
 
 Copia el bloque completo desde [mcp_servers.r]. Luego abre:
 
 ~~~powershell
-notepad (Join-Path $env:USERPROFILE '.codexconfig.toml')
+notepad (Join-Path $env:USERPROFILE '.codex\config.toml')
 ~~~
 
 Antes de pegarlo, verifica que no exista ya otro bloque [mcp_servers.r]. No borres otros MCP. Guarda, cierra el Bloc de notas y reinicia Codex Desktop.
@@ -78,9 +79,9 @@ Copia un CSV a la carpeta entrada de la instalación final. Después pide:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Ejecuta analizar_rstudio sobre entradadata.csv.
+Ejecuta analizar_rstudio sobre entrada\data.csv.
 Calcula las filas y la suma de la primera columna.
-Guarda el resultado en salidasaceptacion.csv.
+Guarda el resultado en salidas\aceptacion.csv.
 Devuelve el resultado completo.
 ~~~
 
@@ -104,4 +105,4 @@ Y que el clon se hizo con:
 
 ## Seguridad y licencia
 
-El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR. El proyecto upstream declara MIT; consulta UPSTREAM.md.
+El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. El proyecto upstream declara MIT; consulta UPSTREAM.md.
