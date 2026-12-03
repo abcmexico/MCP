@@ -1,0 +1,15 @@
+{
+  "name": "mcp-r-local",
+  "version": "0.7.0",
+  "required_files": [
+    "package.json",
+    "package-lock.json",
+    "server.js",
+    "Instalar.ps1",
+    "doctor.ps1",
+    "rstudio_bridge.R",
+    ".Rprofile.mcp-r-local",
+    "MCP-R-Local.Rproj"
+  ],
+  "upstream": "https://github.com/lerlerchan/rstudio-mcp-server"
+}

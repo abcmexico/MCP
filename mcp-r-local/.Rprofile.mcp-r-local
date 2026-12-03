@@ -1,0 +1,4 @@
+mcp_bridge_script <- Sys.getenv("MCP_R_LOCAL_BRIDGE_SCRIPT")
+if (nzchar(mcp_bridge_script) && file.exists(mcp_bridge_script)) {
+  source(mcp_bridge_script, local = TRUE)
+}
