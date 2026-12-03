@@ -6,6 +6,9 @@ const bridge = fs.readFileSync(new URL("rstudio_bridge.R", root), "utf8");
 const inspector = fs.readFileSync(new URL("validar-inspector.ps1", root), "utf8");
 
 const serverRequired = [
+  "mcp_r_local_capabilities",
+  "mcp_r_local_update_from_github",
+  "mcp_r_local_update_status",
   "mcp_r_local_health_check",
   "rstudio_health_check",
   "rstudio_start_visible_session",
