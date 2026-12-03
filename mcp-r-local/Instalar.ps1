@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs')
+$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','fixtures\datos_validacion.csv')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
@@ -183,6 +183,7 @@ try {
   $stageLibraryDir = Join-Path $stageRoot 'R-library'
   $stageRuntimeDir = Join-Path $stageRoot 'runtime'
   New-Item -ItemType Directory -Path $stageInputDir,$stageOutputDir,$stageLibraryDir,$stageRuntimeDir,(Join-Path $stageRuntimeDir 'rstudio\requests') -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $stageRoot 'fixtures\datos_validacion.csv') -Destination (Join-Path $stageInputDir 'datos_validacion.csv') -Force
 
   Write-Host 'Instalando dependencias Node fijadas en una carpeta aislada...' -ForegroundColor Yellow
   Push-Location $stageRoot
