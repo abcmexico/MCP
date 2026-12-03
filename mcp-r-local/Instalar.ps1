@@ -140,6 +140,7 @@ function Update-CodexConfig([string]$SnippetPath) {
 
 $stageRoot = Join-Path $chatgptRoot ('.mcp-r-local-stage-' + [Guid]::NewGuid().ToString('N'))
 $retiredRoot = $null
+$noBackupAccepted = $false
 $promoted = $false
 
 try {
@@ -211,20 +212,31 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stageRuntimeDir 'install-state.json') -Encoding utf8
 
   if (Test-Path -LiteralPath $targetRoot) {
-    $answer = Read-Host 'La instalacion actual esta lista para ser reemplazada. Escribe RESPALDAR para conservarla y continuar'
-    if ($answer -cne 'RESPALDAR') { throw 'Cancelado: la instalacion existente no se modifico.' }
-
-    $retiredRoot = "$targetRoot-backup-$([Guid]::NewGuid().ToString('N'))"
-    Move-Item -LiteralPath $targetRoot -Destination $retiredRoot
-    foreach ($name in $required) {
-      if (-not (Test-Path -LiteralPath (Join-Path $retiredRoot $name) -PathType Leaf)) {
-        throw "El respaldo no contiene $name. Se intentara restaurar la instalacion anterior."
+    $answer = Read-Host 'La instalacion actual esta lista para ser reemplazada. Escribe RESPALDAR para conservarla o NO para continuar bajo tu responsabilidad'
+    if ($answer -cne 'RESPALDAR') {
+      $risk = Read-Host 'No se creara respaldo de la instalacion. Escribe CONTINUAR-SIN-RESPALDO para asumir el riesgo'
+      if ($risk -cne 'CONTINUAR-SIN-RESPALDO') { throw 'Cancelado: la instalacion existente no se modifico.' }
+      $noBackupAccepted = $true
+      Write-Warning 'Continuando sin respaldo de la instalacion existente por solicitud del usuario.'
+    } else {
+      $retiredRoot = "$targetRoot-backup-$([Guid]::NewGuid().ToString('N'))"
+      Move-Item -LiteralPath $targetRoot -Destination $retiredRoot
+      foreach ($name in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $retiredRoot $name) -PathType Leaf)) {
+          throw "El respaldo no contiene $name. Se intentara restaurar la instalacion anterior."
+        }
       }
+      Write-Host "Respaldo conservado y verificado: $retiredRoot" -ForegroundColor Yellow
     }
-    Write-Host "Respaldo conservado y verificado: $retiredRoot" -ForegroundColor Yellow
   }
 
-  Move-Item -LiteralPath $stageRoot -Destination $targetRoot
+  if ($noBackupAccepted) {
+    Get-ChildItem -LiteralPath $stageRoot -Force | ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $targetRoot -Recurse -Force
+    }
+  } else {
+    Move-Item -LiteralPath $stageRoot -Destination $targetRoot
+  }
   $promoted = $true
 
   $codexResult = Update-CodexConfig -SnippetPath (Join-Path $targetRoot 'codex-mcp-r.toml')
