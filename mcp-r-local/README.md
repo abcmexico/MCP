@@ -140,56 +140,39 @@ El instalador:
 
 No necesitas abrir Notepad ni copiar manualmente el bloque.
 
-## Verificar la instalación
+## 7. Verificacion
 
-Después de reiniciar Codex Desktop, abre una conversación nueva y escribe:
+Abre PowerShell en la carpeta final y ejecuta:
+
+~~~powershell
+Set-Location "$env:USERPROFILE\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local"
+.\doctor.ps1
+~~~
+
+Si OneDrive utiliza `Documents`, cambia `Documentos` por `Documents`. El diagnóstico debe terminar con `Estado: correcto` y mostrar estas confirmaciones:
+
+~~~text
+Diagnostico MCP R Local: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local
+package.json y package-lock.json coinciden: SDK 1.20.2
+Estado: correcto
+La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].
+MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).
+~~~
+
+La ruta y la versión del SDK pueden variar. El diagnóstico también comprueba Node.js LTS, npm, Git, Quarto, Julia, R/Rscript, RStudio, los paquetes R requeridos, las dependencias Node, la configuración de Codex y el estado de instalación. Si falta un requisito obligatorio, aparecerá `Estado: incompleto` con el elemento que falta; detente y conserva ese mensaje.
+
+`devtools` y `roxygen2` son paquetes opcionales. Si aparecen como no instalados, la instalación principal puede seguir siendo correcta; se necesitan para las operaciones avanzadas de paquetes R.
+
+Este diagnóstico confirma archivos y configuración local. Para confirmar que RStudio responde al MCP, reinicia Codex Desktop, abre una conversación nueva y solicita:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
 Ejecuta mcp_r_local_health_check.
 Después ejecuta rstudio_health_check.
-Si RStudio está cerrado, usa rstudio_start_visible_session.
+Si RStudio está cerrado, permite que el MCP inicie su proyecto visible.
 ~~~
 
-La respuesta debe informar la instalación, el proceso visible de RStudio y el estado del puente.
-
-Si RStudio ya está abierto, el MCP intenta reutilizar primero una sesión visible cuyo puente ya esté activo. Si detecta una ventana visible sin puente, no la cierra ni la modifica a la fuerza: indica que debes abrir `MCP-R-Local.Rproj` o reiniciar RStudio para cargar el puente. Si no hay una sesión visible, `analizar_rstudio` puede iniciar automáticamente RStudio con el proyecto MCP. El código se envía a la consola visible con `rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)`, por lo que puedes observar cómo se crean o modifican objetos y resultados.
-
-## Verificación del entorno
-
-Desde una conversación nueva de Codex puedes escribir:
-
-~~~text
-Usa exclusivamente el servidor MCP llamado r.
-Ejecuta r_environment_health_check.
-Verifica R/RStudio, Quarto, Julia, los paquetes R del puente,
-Git, Node.js LTS y npm.
-Informa versiones instaladas, versiones estables oficiales,
-paquetes faltantes y la referencia de compatibilidad.
-Si existe una actualización, pregúntame antes de abrir instaladores.
-~~~
-
-El MCP consulta CRAN para R, Posit para RStudio, Quarto y Node.js, Julia, Git for Windows y npm usando sus fuentes oficiales. También revisa los paquetes `jsonlite`, `later` y `rstudioapi`; `devtools` y `roxygen2` se reportan como opcionales para las operaciones de paquetes. La referencia de compatibilidad mantenida es R 4.6.1, RStudio 2026.09.0+174, Quarto 1.10.19, Julia 1.12.7, Git 2.56.0, Node.js 24.14.0 y npm 11.9.0 en Windows 10/11. La detección y comparación no actualizan nada.
-
-Solo después de que el usuario confirme se puede solicitar:
-
-~~~text
-Usa exclusivamente el servidor MCP llamado r.
-Ejecuta r_environment_update con component="both" y confirm=true.
-~~~
-
-La actualización solo cubre R y RStudio: descarga únicamente instaladores oficiales y los abre de forma interactiva. No usa instalación silenciosa, no cierra RStudio automáticamente y no afirma que una actualización terminó. Para Quarto, Julia, Git, Node.js, npm o paquetes R, el diagnóstico informa la versión y la fuente oficial para que la actualización se decida por separado.
-
-## Validación adicional con MCP Inspector
-
-Esta validación es opcional y no forma parte de la instalación normal. Desde la carpeta final, en una ventana nueva de PowerShell, ejecuta:
-
-~~~powershell
-Set-Location 'C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local'
-.\validar-inspector.ps1
-~~~
-
-El script usa MCP Inspector en modo CLI para comprobar el protocolo MCP mediante `initialize` y `tools/list`. No ejecuta herramientas R, no inicia RStudio y no modifica datos. La primera ejecución puede descargar temporalmente MCP Inspector mediante `npx`.
+Un resultado funcional debe mostrar `bridge_active: true` y RStudio visible. Si ya había una ventana visible sin el puente, abre `MCP-R-Local.Rproj` desde esa ventana o reinicia RStudio.
 
 
 ## Usar un CSV
