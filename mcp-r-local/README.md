@@ -67,16 +67,28 @@ Write-Host "Fuente verificada: $source" -ForegroundColor Green
 
 & .\Instalar.ps1
 if ($LASTEXITCODE -ne 0) {
-  throw 'Instalar.ps1 falló. Detén el proceso.'
+  throw 'Instalar.ps1 fallo. Deten el proceso.'
 }
+
+$chatgptOptions = @(
+  (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+)
+$chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+if (-not $chatgptRoot) { throw 'No se encontro la carpeta ChatGPT.' }
+$final = Join-Path $chatgptRoot 'MCP\mcp-r-local'
+if (-not (Test-Path -LiteralPath $final -PathType Container)) { throw "No se encontro la instalacion final: $final" }
+Set-Location -LiteralPath $final
+Write-Host "Instalacion final: $((Get-Location).Path)" -ForegroundColor Green
 
 & .\doctor.ps1
 if ($LASTEXITCODE -ne 0) {
-  throw 'El diagnóstico no aprobó la instalación.'
+  throw 'El diagnostico no aprobo la instalacion.'
 }
 ~~~
 
-Si una línea muestra un error, detén el proceso y no ejecutes las líneas siguientes manualmente.
+Si una línea muestra un error, detén el proceso y no ejecutes las líneas siguientes manualmente. El diagnóstico se ejecuta desde la carpeta final, no desde la carpeta de clon.
 
 Si ya existe la instalación final, el instalador solicitará escribir exactamente:
 
