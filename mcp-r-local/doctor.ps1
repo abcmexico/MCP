@@ -3,7 +3,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','codex-mcp-r.toml','runtime\install-state.json')
+$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','codex-mcp-r.toml','runtime\install-state.json')
 $failures = New-Object System.Collections.Generic.List[string]
 
 foreach ($name in $required) {
@@ -99,6 +99,7 @@ Write-Host "Diagnostico MCP R Local: $root" -ForegroundColor Cyan
 if ($failures.Count -eq 0) {
   Write-Host 'Estado: correcto' -ForegroundColor Green
   Write-Host 'La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].' -ForegroundColor DarkGray
+  Write-Host 'MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).' -ForegroundColor DarkGray
   exit 0
 }
 Write-Host 'Estado: incompleto' -ForegroundColor Yellow
