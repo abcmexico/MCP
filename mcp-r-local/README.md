@@ -196,7 +196,17 @@ Pregúntame antes de abrir el instalador oficial.
 
 Tras tu confirmación explícita, Codex puede solicitar `r_environment_update` con `component="quarto"` y `confirm=true`. Para Julia, usa `component="julia"`. Para actualizar ambos conjuntamente, usa `component="all"`; para solo R y RStudio se conserva `component="both"`.
 
-El MCP verifica la firma de integridad SHA-256 publicada por la fuente oficial y abre los instaladores en modo interactivo. Quarto requiere cerrar RStudio si se actualizará R o RStudio; las actualizaciones de Quarto y Julia no cierran RStudio. Cuando termine el asistente, vuelve a ejecutar `r_environment_health_check` para confirmar las versiones nuevas. No se informará que una actualización terminó solo porque el instalador se haya abierto.
+Antes de abrir un instalador, el MCP exige una huella SHA-256 oficial y abre el instalador en modo interactivo. Quarto y Julia publican esta huella. Las fuentes consultadas de R y RStudio no proporcionan actualmente SHA-256 al MCP, así que esas actualizaciones se detienen sin abrir el instalador; actualízalas manualmente desde CRAN o Posit mientras se valida un método equivalente de firma del editor. Cierra RStudio antes de actualizar R o RStudio; las actualizaciones de Quarto y Julia no lo cierran. Cuando termine el asistente, vuelve a ejecutar `r_environment_health_check` para confirmar las versiones nuevas. No se informará que una actualización terminó solo porque el instalador se haya abierto.
+
+## Actualizar mcp-r-local desde GitHub
+
+Para actualizar los archivos del MCP desde el repositorio, sigue el procedimiento completo de [actualización desde GitHub](docs/actualizacion-desde-github.md). Este procedimiento conserva la misma carpeta final, prepara la versión nueva en aislamiento, solicita respaldo o confirmación explícita para continuar sin él, integra la configuración de Codex y ejecuta el diagnóstico.
+
+Esto es distinto de actualizar R, RStudio, Quarto o Julia; esas actualizaciones se solicitan mediante `r_environment_update` y tienen sus propias comprobaciones.
+
+## Licencia y responsabilidad
+
+El paquete se distribuye bajo la [licencia MIT](LICENSE). El [aviso de responsabilidad](DISCLAIMER.md) explica qué debe revisar la persona usuaria antes de utilizar código, datos o resultados en decisiones o publicaciones.
 
 ## Usar el CSV estandar de validacion
 
