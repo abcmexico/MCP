@@ -280,10 +280,13 @@ async function findRStudio() {
   if (process.platform === "win32") {
     const pf = process.env.ProgramFiles || "C:\\Program Files";
     const pfx86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
     candidates.push(
       path.join(pf, "RStudio", "bin", "rstudio.exe"),
       path.join(pf, "RStudio", "rstudio.exe"),
-      path.join(pfx86, "RStudio", "bin", "rstudio.exe")
+      path.join(pfx86, "RStudio", "bin", "rstudio.exe"),
+      path.join(localAppData, "Programs", "RStudio", "bin", "rstudio.exe"),
+      path.join(localAppData, "Programs", "RStudio", "rstudio.exe")
     );
   }
   for (const candidate of candidates) {
