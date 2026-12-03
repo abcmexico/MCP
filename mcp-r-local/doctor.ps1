@@ -111,7 +111,7 @@ if (-not $rstudioPath) { $failures.Add('No se encontro rstudio.exe') }
 $codexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
 if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
   $userConfigText = Get-Content -LiteralPath $codexConfig -Raw
-  $userBlockCount = [regex]::Matches($userConfigText, "(?m)^\[mcp_servers\.r\]\s*$").Count
+  $userBlockCount = [regex]::Matches($userConfigText, "(?m)^\s*\[mcp_servers\.r\]\s*(?:#.*)?$").Count
   if ($userBlockCount -ne 1) { $failures.Add('config.toml no contiene exactamente un bloque [mcp_servers.r]') }
   foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
     if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
