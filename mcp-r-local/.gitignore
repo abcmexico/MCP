@@ -1,0 +1,7 @@
+node_modules/
+runtime/
+entrada/
+salidas/
+R-library/
+build/
+codex-mcp-r.toml
