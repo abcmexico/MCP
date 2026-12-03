@@ -86,11 +86,11 @@ const tools = [
   },
   {
     name: "r_environment_update",
-    description: "Prepara una actualizacion oficial solo con confirmacion explicita.",
+    description: "Actualiza R, RStudio, Quarto o Julia solo con confirmacion explicita.",
     inputSchema: {
       type: "object",
       properties: {
-        component: { type: "string", enum: ["r", "rstudio", "both"] },
+        component: { type: "string", enum: ["r", "rstudio", "quarto", "julia", "both", "all"] },
         confirm: { type: "boolean" }
       }
     }
@@ -467,8 +467,17 @@ async function officialVersions() {
   try {
     const releases = await fetchOfficialJson("https://api.github.com/repos/quarto-dev/quarto-cli/releases/latest");
     const version = parseVersion(releases.tag_name);
-    if (version) latest.quarto = { version, url: releases.html_url, source: "Quarto GitHub" };
-    else latest.errors.push("No se encontro la version estable de Quarto.");
+    const asset = (releases.assets || []).find(item => new RegExp("quarto-" + version + "-win\\.msi$", "i").test(item.name));
+    if (version && asset) {
+      latest.quarto = {
+        version,
+        url: asset.browser_download_url,
+        sha256: typeof asset.digest === "string" ? asset.digest.replace(/^sha256:/i, "") : null,
+        source: "Quarto GitHub Releases"
+      };
+    } else {
+      latest.errors.push("No se encontro el instalador MSI estable de Quarto para Windows.");
+    }
   } catch (error) {
     latest.errors.push("Quarto: " + error.message);
   }
@@ -478,8 +487,21 @@ async function officialVersions() {
       const item = versions[version];
       return /^\d+\.\d+\.\d+$/.test(version) && (item?.stable === true || item?.stable === 1);
     }).sort(compareVersions).pop();
-    if (stable) latest.julia = { version: stable, url: "https://julialang.org/downloads/", source: "Julia" };
-    else latest.errors.push("No se encontro la version estable de Julia.");
+    const installer = stable && (versions[stable].files || []).find(file =>
+      file.kind === "installer" &&
+      /x86_64-w64-mingw32/i.test(file.triplet || "") &&
+      /win64\.exe$/i.test(file.url || "")
+    );
+    if (stable && installer) {
+      latest.julia = {
+        version: stable,
+        url: installer.url,
+        sha256: installer.sha256 || null,
+        source: "Julia official binaries"
+      };
+    } else {
+      latest.errors.push("No se encontro el instalador estable x64 de Julia para Windows.");
+    }
   } catch (error) {
     latest.errors.push("Julia: " + error.message);
   }
@@ -559,7 +581,7 @@ async function environmentStatus() {
     official_sources: latest,
     official_check_errors: latest.errors,
     updates_available: Object.values(components).filter(item => item.update_available).map(item => item),
-    update_supported_components: ["r", "rstudio"],
+    update_supported_components: ["r", "rstudio", "quarto", "julia"],
     requires_confirmation_for_update: Object.values(components).some(item => item.update_available)
   };
 }
@@ -567,9 +589,12 @@ async function environmentStatus() {
 async function downloadOfficialInstaller(component, source) {
   if (!source?.url) throw new Error("No hay instalador oficial disponible para " + component + ".");
   const parsed = new URL(source.url);
-  const allowedHosts = component === "r"
-    ? ["cran.r-project.org"]
-    : ["download1.rstudio.org"];
+  const allowedHosts = {
+    r: ["cran.r-project.org"],
+    rstudio: ["download1.rstudio.org"],
+    quarto: ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"],
+    julia: ["julialang-s3.julialang.org"]
+  }[component] || [];
   if (!allowedHosts.includes(parsed.hostname)) throw new Error("Host no autorizado para el instalador oficial.");
   const updatesRoot = path.join(runtimeRoot, "updates");
   await fs.mkdir(updatesRoot, { recursive: true });
@@ -579,24 +604,47 @@ async function downloadOfficialInstaller(component, source) {
   if (!response.ok) throw new Error("No se pudo descargar " + component + ": HTTP " + response.status);
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length < 100000) throw new Error("El instalador descargado parece incompleto.");
+  if (!source.sha256 || !/^[a-f0-9]{64}$/i.test(source.sha256)) {
+    throw new Error("La fuente oficial no publico un SHA-256 verificable para " + component + ".");
+  }
+  const actualHash = crypto.createHash("sha256").update(buffer).digest("hex");
+  if (actualHash.toLowerCase() !== source.sha256.toLowerCase()) {
+    throw new Error("La verificacion SHA-256 fallo para el instalador de " + component + ".");
+  }
   await fs.writeFile(destination, buffer);
   return destination;
 }
 
-async function launchInteractiveInstaller(file) {
-  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; Start-Process -FilePath $p";
+async function launchInteractiveInstaller(file, component) {
+  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; if ([Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_COMPONENT') -eq 'quarto') { Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $p + '"')) } else { Start-Process -FilePath $p }";
   const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     timeoutMs: 10000,
-    env: { MCP_R_LOCAL_UPDATE_TARGET: file }
+    env: { MCP_R_LOCAL_UPDATE_TARGET: file, MCP_R_LOCAL_UPDATE_COMPONENT: component }
   });
   if (response.code !== 0) throw new Error("No se pudo abrir el instalador interactivo.");
 }
 
 async function updateEnvironment(component, confirm) {
   const status = await environmentStatus();
-  const selected = component === "r" || component === "rstudio" ? [component] : ["r", "rstudio"];
+  const selected = component === "all"
+    ? ["r", "rstudio", "quarto", "julia"]
+    : component === "both"
+      ? ["r", "rstudio"]
+      : ["r", "rstudio", "quarto", "julia"].includes(component)
+        ? [component]
+        : ["r", "rstudio"];
   const pending = selected.filter(name => status.components[name].update_available);
   if (!pending.length) return { ok: true, stage: "up_to_date", status };
+  if (pending.some(name => ["r", "rstudio"].includes(name)) && (await processState()).any_running) {
+    return {
+      ok: false,
+      stage: "close_rstudio_first",
+      requires_confirmation: true,
+      message: "Cierra RStudio antes de actualizar R o RStudio. El MCP no cerrara procesos.",
+      process_state: await processState(),
+      pending
+    };
+  }
   if (confirm !== true) {
     return {
       ok: false,
@@ -607,27 +655,16 @@ async function updateEnvironment(component, confirm) {
       status
     };
   }
-  const processes = await processState();
-  if (processes.any_running) {
-    return {
-      ok: false,
-      stage: "close_rstudio_first",
-      requires_confirmation: true,
-      message: "Cierra RStudio antes de actualizar R o RStudio. El MCP no cerrara procesos.",
-      process_state: processes,
-      pending
-    };
-  }
   const launched = [];
   for (const name of pending) {
     const file = await downloadOfficialInstaller(name, status.official_sources[name]);
-    await launchInteractiveInstaller(file);
+    await launchInteractiveInstaller(file, name);
     launched.push({ component: name, installer: file, interactive: true });
   }
   return {
     ok: true,
     stage: "installers_opened",
-    message: "Los instaladores oficiales se abrieron de forma interactiva. Completa sus asistentes y vuelve a ejecutar r_environment_health_check.",
+    message: "Los instaladores oficiales de R, RStudio, Quarto o Julia se abrieron de forma interactiva. Completa sus asistentes y vuelve a ejecutar r_environment_health_check.",
     launched
   };
 }
