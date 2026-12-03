@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','fixtures\datos_validacion.csv')
+$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
