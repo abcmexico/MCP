@@ -31,12 +31,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $root 'node_modules\@modelcontextpro
   $failures.Add('Falta node_modules\@modelcontextprotocol\sdk')
 }
 
-$node = Get-Command node -ErrorAction SilentlyContinue
-$npm = Get-Command npm -ErrorAction SilentlyContinue
-if (-not $node) { $failures.Add('Node.js no esta disponible') }
-if (-not $npm) { $failures.Add('npm no esta disponible') }
 if ($node) {
-  & node --check (Join-Path $root 'server.js')
+  & $node.Source --check (Join-Path $root 'server.js')
   if ($LASTEXITCODE -ne 0) { $failures.Add('node --check server.js fallo') }
 }
 
