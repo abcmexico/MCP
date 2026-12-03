@@ -91,7 +91,8 @@ Copia un CSV a la carpeta entrada de la instalación final. Después pide:
 Usa exclusivamente el servidor MCP llamado r.
 Ejecuta analizar_rstudio sobre entrada\data.csv.
 Calcula las filas y la suma de la primera columna.
-Guarda el resultado en salidas\aceptacion.csv.
+Guarda el resultado usando mcp_output_file("aceptacion.csv"), por ejemplo:
+write.csv(resultado, mcp_output_file("aceptacion.csv"))
 Devuelve el resultado completo.
 ~~~
 
