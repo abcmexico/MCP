@@ -43,7 +43,9 @@ foreach ($toolName in @('git','quarto','julia')) {
 $rstudioCandidates = @(
   (Join-Path $env:ProgramFiles 'RStudio\bin\rstudio.exe'),
   (Join-Path $env:ProgramFiles 'RStudio\rstudio.exe'),
-  (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'RStudio\bin\rstudio.exe')
+  (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'RStudio\bin\rstudio.exe'),
+  (Join-Path $env:LOCALAPPDATA 'Programs\RStudio\bin\rstudio.exe'),
+  (Join-Path $env:LOCALAPPDATA 'Programs\RStudio\rstudio.exe')
 )
 $rstudioPath = $rstudioCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
 if (-not $rstudioPath) { throw 'No se encontro rstudio.exe.' }
