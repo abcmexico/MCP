@@ -57,22 +57,22 @@ if ($node) {
   if ($LASTEXITCODE -ne 0) { $failures.Add('node --check server.js fallo') }
 }
 
-if ($node -and (Test-Path -LiteralPath (Join-Path $root 'tests\\static-check.mjs') -PathType Leaf)) {
-  & $node.Source (Join-Path $root 'tests\\static-check.mjs')
+if ($node -and (Test-Path -LiteralPath (Join-Path $root 'tests\static-check.mjs') -PathType Leaf)) {
+  & $node.Source (Join-Path $root 'tests\static-check.mjs')
   if ($LASTEXITCODE -ne 0) { $failures.Add('La prueba estatica del contrato de herramientas MCP fallo') }
 } else {
-  $failures.Add('Falta tests\\static-check.mjs; no se pudo validar el contrato de herramientas MCP')
+  $failures.Add('Falta tests\static-check.mjs; no se pudo validar el contrato de herramientas MCP')
 }
 
 function Test-McpServerPath([string]$Text, [string]$Label) {
   $section = [regex]::Match($Text, '(?ms)^\s*\[mcp_servers\.r\]\s*(?:#.*)?\r?\n(?<body>.*?)(?=^\s*\[+[^\r\n]*\]+\s*(?:#.*)?$|\z)')
   if (-not $section.Success) {
-    $failures.Add("$Label: no se pudo leer el bloque [mcp_servers.r]")
+    $failures.Add("${Label}: no se pudo leer el bloque [mcp_servers.r]")
     return
   }
   $argsLine = [regex]::Match($section.Groups['body'].Value, '(?m)^\s*args\s*=\s*\[\s*"([^"]+)"')
   if (-not $argsLine.Success) {
-    $failures.Add("$Label: no se encontro la ruta de server.js en args")
+    $failures.Add("${Label}: no se encontro la ruta de server.js en args")
     return
   }
   try {
