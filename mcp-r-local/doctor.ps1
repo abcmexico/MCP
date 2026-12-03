@@ -3,6 +3,10 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
+$installStatePath = Join-Path $root 'runtime\install-state.json'
+if (-not (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
+  throw 'doctor.ps1 debe ejecutarse desde la instalacion final; el clon de trabajo no es una instalacion.'
+}
 $required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','codex-mcp-r.toml','runtime\install-state.json')
 $failures = New-Object System.Collections.Generic.List[string]
 
@@ -38,12 +42,17 @@ if ($node) {
 }
 
 if ($node) {
-  $packagePath = Join-Path $root 'package.json'
-  $lockPath = Join-Path $root 'package-lock.json'
-  $nodeCheck = 'const fs=require("fs"); const [p,l]=process.argv.slice(1); const pkg=JSON.parse(fs.readFileSync(p,"utf8")); const lock=JSON.parse(fs.readFileSync(l,"utf8")); const a=pkg.dependencies["@modelcontextprotocol/sdk"]; const b=lock.packages[""].dependencies["@modelcontextprotocol/sdk"]; const c=lock.packages["node_modules/@modelcontextprotocol/sdk"].version; if (a!==b || a!==c) { console.error(a+" / "+b+" / "+c); process.exit(2); }'
-  & $node.Source -e $nodeCheck $packagePath $lockPath
-  if ($LASTEXITCODE -ne 0) {
-    $failures.Add('La version del SDK no coincide entre package.json y package-lock.json')
+  try {
+    $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+    $lock = Get-Content -LiteralPath (Join-Path $root 'package-lock.json') -Raw | ConvertFrom-Json
+    $packageSdk = [string]$package.dependencies.'@modelcontextprotocol/sdk'
+    $rootSdk = [string]$lock.packages[''].dependencies.'@modelcontextprotocol/sdk'
+    $resolvedSdk = [string]$lock.packages['node_modules/@modelcontextprotocol/sdk'].version
+    if (-not $packageSdk -or $packageSdk -ne $rootSdk -or $packageSdk -ne $resolvedSdk) {
+      $failures.Add("El SDK no coincide entre package.json y package-lock.json: $packageSdk / $rootSdk / $resolvedSdk")
+    }
+  } catch {
+    $failures.Add("No se pudo validar package.json/package-lock.json: $($_.Exception.Message)")
   }
 }
 
