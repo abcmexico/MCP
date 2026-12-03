@@ -154,6 +154,7 @@ Si OneDrive utiliza `Documents`, cambia `Documentos` por `Documents`. El diagnó
 ~~~text
 Diagnostico MCP R Local: C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local
 package.json y package-lock.json coinciden: SDK 1.20.2
+Paquetes R requeridos: jsonlite, later, rstudioapi, devtools, roxygen2
 Estado: correcto
 La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].
 MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).
@@ -161,7 +162,7 @@ MCP Inspector: disponible mediante .\validar-inspector.ps1 (opcional).
 
 La ruta y la versión del SDK pueden variar. El diagnóstico también comprueba Node.js LTS, npm, Git, Quarto, Julia, R/Rscript, RStudio, los paquetes R requeridos, las dependencias Node, la configuración de Codex y el estado de instalación. Si falta un requisito obligatorio, aparecerá `Estado: incompleto` con el elemento que falta; detente y conserva ese mensaje.
 
-`devtools` y `roxygen2` son paquetes opcionales. Si aparecen como no instalados, la instalación principal puede seguir siendo correcta; se necesitan para las operaciones avanzadas de paquetes R.
+`jsonlite`, `later`, `rstudioapi`, `devtools` y `roxygen2` son requisitos del paquete y se instalan en su biblioteca R privada. La verificación debe incluirlos; si falta alguno, aparecerá `Estado: incompleto`.
 
 Este diagnóstico confirma archivos y configuración local. Para confirmar que RStudio responde al MCP, reinicia Codex Desktop, abre una conversación nueva y solicita:
 
