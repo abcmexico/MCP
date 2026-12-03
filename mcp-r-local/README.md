@@ -1,10 +1,10 @@
-# MCP R Local — rama de prueba endurecida
+# MCP R Local — rama de prueba endurecida v2
 
 Esta rama conecta Codex Desktop con RStudio visible en Windows 10 u 11. Está tropicalizada a partir del flujo de mcp-freecad-local y usa como referencia https://github.com/lerlerchan/rstudio-mcp-server.
 
 Rama de prueba:
 
-    codex/mcp-r-local-hardening
+    codex/mcp-r-local-hardening-v2
 
 ## Instalación desde cero
 
@@ -22,7 +22,7 @@ Abre una PowerShell nueva y ejecuta todo este bloque:
 ~~~powershell
 $ErrorActionPreference = 'Stop'
 $work = 'C:\Downloads\mcp-r-source'
-$branch = 'codex/mcp-r-local-hardening'
+$branch = 'codex/mcp-r-local-hardening-v2'
 $repo = Join-Path $work 'MCP'
 
 if (Test-Path $work) { throw "La carpeta ya existe: $work. Usa otra carpeta o renómbrala." }
@@ -46,6 +46,16 @@ if ($LASTEXITCODE -ne 0) { throw 'El diagnóstico no aprobó la instalación.' }
 ~~~
 
 Si una línea muestra un error, detén el proceso. No ejecutes las líneas siguientes manualmente.
+
+
+## Qué se endureció en esta rama
+
+- El instalador prepara todo en una carpeta temporal aislada.
+- El destino final solo se reemplaza después de que npm, Node y R hayan sido verificados.
+- Una instalación existente se conserva como respaldo y se restaura si la promoción falla.
+- El puente exige un token de sesión entre Node y RStudio; una solicitud local sin token se rechaza.
+- Se limitan a 20 los archivos de entrada, con máximo de 100 MiB por archivo y 64 KiB de código R.
+- El diagnóstico valida las versiones del SDK, las rutas generadas, el estado de instalación y los paquetes R privados.
 
 ## Conectar Codex
 
@@ -97,12 +107,12 @@ El comando debe aparecer en la consola visible de RStudio mediante rstudioapi::s
 
 No crees manualmente una carpeta vacía. Verifica que usaste la rama:
 
-    codex/mcp-r-local-hardening
+    codex/mcp-r-local-hardening-v2
 
 Y que el clon se hizo con:
 
-    git clone --branch codex/mcp-r-local-hardening --depth 1 https://github.com/abcmexico/MCP.git
+    git clone --branch codex/mcp-r-local-hardening-v2 --depth 1 https://github.com/abcmexico/MCP.git
 
 ## Seguridad y licencia
 
-El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. El proyecto upstream declara MIT; consulta UPSTREAM.md.
+El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR y se conservan como copia recuperable. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. Si una etapa falla, no continúes pegando comandos posteriores. El proyecto upstream declara MIT; consulta UPSTREAM.md.
