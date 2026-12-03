@@ -11,7 +11,8 @@
     ".Rprofile.mcp-r-local",
     "MCP-R-Local.Rproj",
     "validar-inspector.ps1",
-    "validar-lock.mjs"
+    "validar-lock.mjs",
+    "fixtures/datos_validacion.csv"
   ],
   "compatibility_reference": {
     "r": "4.6.1",
