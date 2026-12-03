@@ -1,6 +1,7 @@
 mcp_bridge_dir <- Sys.getenv("MCP_R_LOCAL_BRIDGE_DIR")
 mcp_bridge_request_dir <- file.path(mcp_bridge_dir, "requests")
 mcp_bridge_state_file <- file.path(mcp_bridge_dir, "bridge-state.json")
+mcp_bridge_token <- Sys.getenv("MCP_R_LOCAL_BRIDGE_TOKEN")
 dir.create(mcp_bridge_request_dir, recursive = TRUE, showWarnings = FALSE)
 
 mcp_bridge_state <- function(status = "starting", details = list()) {
@@ -24,9 +25,15 @@ mcp_bridge_poll <- function() {
       request <- jsonlite::read_json(request_file, simplifyVector = FALSE)
       unlink(request_file)
       last_id <- if (is.null(request$id)) NA_character_ else request$id
-      mcp_bridge_state("command_received", list(last_request_id = last_id, last_marker = request$marker))
-      if (!is.null(request$code) && nzchar(request$code)) {
-        rstudioapi::sendToConsole(request$code, execute = TRUE, echo = TRUE, focus = TRUE)
+      request_token <- if (is.null(request$token)) "" else as.character(request$token)[[1]]
+      authorized <- nzchar(mcp_bridge_token) && identical(request_token, mcp_bridge_token)
+      if (!authorized) {
+        mcp_bridge_state("rejected", list(last_request_id = last_id, reason = "invalid_bridge_token"))
+      } else {
+        mcp_bridge_state("command_received", list(last_request_id = last_id, last_marker = request$marker))
+        if (!is.null(request$code) && nzchar(request$code)) {
+          rstudioapi::sendToConsole(request$code, execute = TRUE, echo = TRUE, focus = TRUE)
+        }
       }
     }
   }, error = function(e) {
