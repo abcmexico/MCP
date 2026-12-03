@@ -226,9 +226,17 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
 
   Move-Item -LiteralPath $stageRoot -Destination $targetRoot
   $promoted = $true
-  Write-Host 'Instalación promovida de forma completa.' -ForegroundColor Green
-  Write-Host "Configuración: $(Join-Path $targetRoot 'codex-mcp-r.toml')" -ForegroundColor Green
-  Write-Host 'Siguiente paso: copia únicamente [mcp_servers.r] a la configuración de Codex.' -ForegroundColor Green
+
+  $codexResult = Update-CodexConfig -SnippetPath (Join-Path $targetRoot 'codex-mcp-r.toml')
+  $statePath = Join-Path $targetRoot 'runtime\install-state.json'
+  $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+  $state | Add-Member -NotePropertyName codex_config_updated -NotePropertyValue $true -Force
+  $state | Add-Member -NotePropertyName codex_config_path -NotePropertyValue $codexResult.path -Force
+  $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
+
+  Write-Host 'Instalación promovida y conectada con Codex.' -ForegroundColor Green
+  Write-Host "Configuración: $($codexResult.path)" -ForegroundColor Green
+  Write-Host 'Reinicia Codex Desktop para cargar el MCP actualizado.' -ForegroundColor Green
 } catch {
   if ($retiredRoot -and (Test-Path -LiteralPath $retiredRoot) -and -not (Test-Path -LiteralPath $targetRoot)) {
     Move-Item -LiteralPath $retiredRoot -Destination $targetRoot -Force
