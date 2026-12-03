@@ -60,6 +60,7 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
     $expectedRoot = [IO.Path]::GetFullPath($root).TrimEnd('\')
     $stateRoot = [IO.Path]::GetFullPath([string]$state.target).TrimEnd('\')
     if ($state.ok -ne $true) { $failures.Add('install-state.json no está marcado como correcto') }
+    if ($state.codex_config_updated -ne $true) { $failures.Add('install-state.json no confirma la actualización automática de Codex') }
     if (-not [StringComparer]::OrdinalIgnoreCase.Equals($expectedRoot, $stateRoot)) {
       $failures.Add('install-state.json apunta a un destino distinto de la instalación actual')
     }
@@ -80,6 +81,19 @@ if ($rscriptCommand) {
   }
 }
 if (-not $rscriptPath) { $failures.Add('No se encontró un Rscript.exe utilizable') }
+
+$codexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
+if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
+  $userConfigText = Get-Content -LiteralPath $codexConfig -Raw
+  $userBlockCount = [regex]::Matches($userConfigText, "(?m)^\[mcp_servers\.r\]\s*$").Count
+  if ($userBlockCount -ne 1) { $failures.Add('config.toml no contiene exactamente un bloque [mcp_servers.r]') }
+  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
+    if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
+  }
+} else {
+  $failures.Add('No se encontró la configuración automática de Codex')
+}
+
 
 foreach ($packageName in @('jsonlite','later','rstudioapi')) {
   if (-not (Test-Path -LiteralPath (Join-Path $root "R-library\$packageName") -PathType Container)) {
