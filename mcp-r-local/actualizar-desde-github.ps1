@@ -1,0 +1,150 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)]
+  [ValidatePattern('^[a-f0-9-]{36}$')]
+  [string]$JobId
+)
+
+$ErrorActionPreference = 'Stop'
+$stateRoot = Join-Path $env:LOCALAPPDATA 'mcp-r-local\updates'
+$statePath = Join-Path $stateRoot ($JobId.ToLowerInvariant() + '.json')
+$lockPath = Join-Path $stateRoot 'active-update.json'
+$requestPath = Join-Path $PSScriptRoot 'update-request.json'
+$cloneRoot = Join-Path $PSScriptRoot 'MCP'
+
+function Set-UpdateState {
+  param(
+    [Parameter(Mandatory = $true)][string]$Stage,
+    [Parameter(Mandatory = $true)][string]$Message,
+    [hashtable]$Extra = @{}
+  )
+  $record = [ordered]@{
+    job_id = $JobId.ToLowerInvariant()
+    stage = $Stage
+    message = $Message
+    updated_at = (Get-Date).ToString('o')
+  }
+  foreach ($key in $Extra.Keys) { $record[$key] = $Extra[$key] }
+  New-Item -ItemType Directory -Path $stateRoot -Force | Out-Null
+  $tempPath = $statePath + '.tmp-' + [Guid]::NewGuid().ToString('N')
+  $record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $tempPath -Encoding utf8
+  Move-Item -LiteralPath $tempPath -Destination $statePath -Force
+}
+
+$jobCompleted = $false
+try {
+  if (-not (Test-Path -LiteralPath $requestPath -PathType Leaf)) {
+    throw 'No se encontró la solicitud temporal de actualización.'
+  }
+  $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
+  if ($request.job_id -ne $JobId.ToLowerInvariant()) { throw 'El identificador de solicitud no coincide.' }
+  if ($request.repository_url -ne 'https://github.com/abcmexico/MCP' -or $request.branch -ne 'main') {
+    throw 'La solicitud no apunta al repositorio autorizado y a la rama main.'
+  }
+
+  $expectedRoot = [IO.Path]::GetFullPath([string]$request.expected_install_root).TrimEnd('\')
+  if ((Split-Path -Leaf $expectedRoot) -ne 'mcp-r-local' -or
+      $expectedRoot -notmatch '[\\/]ChatGPT[\\/]MCP[\\/]mcp-r-local$') {
+    throw 'La ruta final no coincide con ChatGPT\MCP\mcp-r-local.'
+  }
+
+  $chatgptOptions = @(
+    (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+    (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+    (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+  )
+  $chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+  if (-not $chatgptRoot) { throw 'No se encontró la carpeta ChatGPT. Ejecuta primero la instalación normal.' }
+  $discoveredRoot = [IO.Path]::GetFullPath((Join-Path $chatgptRoot 'MCP\mcp-r-local')).TrimEnd('\')
+  if (-not [StringComparer]::OrdinalIgnoreCase.Equals($discoveredRoot, $expectedRoot)) {
+    throw 'La instalación activa no coincide con la ruta que encontró el instalador.'
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $expectedRoot 'manifest.json') -PathType Leaf)) {
+    throw 'No se encontró la instalación actual de mcp-r-local.'
+  }
+
+  $openProcesses = @(Get-Process -Name rstudio,rsession -ErrorAction SilentlyContinue)
+  if ($openProcesses.Count -gt 0) {
+    throw 'Cierra RStudio antes de actualizar. El actualizador no cerrará procesos.'
+  }
+
+  Set-UpdateState -Stage 'cloning' -Message 'Clonando main desde el repositorio oficial de ABCMéxico.'
+  Write-Host 'Clonando https://github.com/abcmexico/MCP, rama main...' -ForegroundColor Cyan
+  & git clone --depth 1 --single-branch --branch main 'https://github.com/abcmexico/MCP.git' $cloneRoot
+  if ($LASTEXITCODE -ne 0) { throw "git clone terminó con código $LASTEXITCODE." }
+
+  $sourceRoot = Join-Path $cloneRoot 'mcp-r-local'
+  $manifestPath = Join-Path $sourceRoot 'manifest.json'
+  if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'El clon no contiene mcp-r-local\manifest.json.' }
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  if ($manifest.name -ne 'mcp-r-local') { throw 'El manifiesto descargado no corresponde a mcp-r-local.' }
+  $required = @('manifest.json','Instalar.ps1','doctor.ps1','server.js','actualizar-desde-github.ps1','DISCLAIMER.md','LICENSE')
+  $required += @($manifest.required_files)
+  foreach ($name in ($required | Select-Object -Unique)) {
+    $candidate = Join-Path $sourceRoot $name
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+      throw "El clon está incompleto: falta $name."
+    }
+  }
+  $sourceCommit = (& git -C $cloneRoot rev-parse HEAD 2>&1 | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[a-f0-9]{40}$') {
+    throw 'No se pudo identificar el commit descargado.'
+  }
+
+  Set-UpdateState -Stage 'installing' -Message 'La fuente fue validada. Instalar.ps1 preparará, respaldará y verificará la nueva instalación.' -Extra @{
+    source_commit = $sourceCommit
+    source_version = [string]$manifest.version
+    install_root = $expectedRoot
+  }
+  Write-Host "Commit descargado: $sourceCommit" -ForegroundColor Green
+  Write-Host 'El instalador abrirá las opciones de respaldo en esta ventana.' -ForegroundColor Yellow
+  Write-Host 'Responde allí RESPALDAR o NO y, si elegiste NO, CONTINUAR-SIN-RESPALDO.' -ForegroundColor Yellow
+
+  Set-Location -LiteralPath $sourceRoot
+  & (Join-Path $sourceRoot 'Instalar.ps1')
+
+  $installStatePath = Join-Path $expectedRoot 'runtime\install-state.json'
+  if (-not (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
+    throw 'El instalador terminó sin crear runtime\install-state.json.'
+  }
+  $installState = Get-Content -LiteralPath $installStatePath -Raw | ConvertFrom-Json
+  if ($installState.ok -ne $true -or
+      -not [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetFullPath([string]$installState.target).TrimEnd('\'), $expectedRoot)) {
+    throw 'install-state.json no confirma la instalación final esperada.'
+  }
+
+  Set-UpdateState -Stage 'verifying' -Message 'Ejecutando doctor.ps1 en la carpeta final.' -Extra @{
+    source_commit = $sourceCommit
+    installed_version = [string]$installState.version
+    install_root = $expectedRoot
+  }
+  Set-Location -LiteralPath $expectedRoot
+  & (Join-Path $expectedRoot 'doctor.ps1')
+  if ($LASTEXITCODE -ne 0) { throw "doctor.ps1 terminó con código $LASTEXITCODE." }
+
+  Set-UpdateState -Stage 'completed' -Message 'Actualización instalada y diagnóstico correcto. Reinicia Codex Desktop para cargar esta revisión.' -Extra @{
+    source_commit = $sourceCommit
+    installed_version = [string]$installState.version
+    install_root = $expectedRoot
+    restart_codex_required = $true
+  }
+  $jobCompleted = $true
+  Write-Host 'ACTUALIZACION COMPLETADA Y VERIFICADA.' -ForegroundColor Green
+  Write-Host 'Reinicia Codex Desktop para cargar la nueva revision.' -ForegroundColor Green
+} catch {
+  $message = $_.Exception.Message
+  $stage = if ($message -like 'Cancelado:*') { 'cancelled' } else { 'failed' }
+  try {
+    Set-UpdateState -Stage $stage -Message $message -Extra @{ install_root = [string]$request.expected_install_root }
+  } catch {}
+  Write-Host "ACTUALIZACION $($stage.ToUpperInvariant()): $message" -ForegroundColor Red
+  Write-Host 'Conserva esta ventana y el mensaje. No vuelvas a ejecutar el actualizador.' -ForegroundColor Yellow
+} finally {
+  try {
+    $lock = Get-Content -LiteralPath $lockPath -Raw -ErrorAction Stop | ConvertFrom-Json
+    if ($lock.job_id -eq $JobId.ToLowerInvariant()) { Remove-Item -LiteralPath $lockPath -Force }
+  } catch {}
+}
+Write-Host 'El estado queda registrado para que Codex pueda consultarlo.' -ForegroundColor DarkGray
+Write-Host 'Cuando hayas leído el resultado, puedes cerrar esta ventana.' -ForegroundColor DarkGray

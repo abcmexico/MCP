@@ -208,6 +208,26 @@ Esto es distinto de actualizar R, RStudio, Quarto o Julia; esas actualizaciones 
 
 El paquete se distribuye bajo la [licencia MIT](LICENSE). El [aviso de responsabilidad](DISCLAIMER.md) explica qué debe revisar la persona usuaria antes de utilizar código, datos o resultados en decisiones o publicaciones.
 
+## Actualizar mcp-r-local desde GitHub
+
+Esta sección actualiza el paquete MCP desde el repositorio; no actualiza R, RStudio, Quarto ni Julia. En una conversación de Codex escribe el bloque siguiente. No lo pegues en PowerShell:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r, correspondiente a mcp-r-local instalado en ChatGPT/MCP/mcp-r-local. No uses otro servidor R.
+
+Primero confirma que mcp_r_local_health_check identifica la instalación local en esa carpeta. Antes de cambiar archivos, explícame que la actualización descargará main de https://github.com/abcmexico/MCP, conservará entrada y salidas, creará un respaldo si lo elijo y abrirá una ventana PowerShell visible. Pregúntame si autorizo iniciar.
+
+Solo después de mi respuesta afirmativa, ejecuta mcp_r_local_update_from_github con repository_url="https://github.com/abcmexico/MCP" y confirm=true. Si la herramienta indica que RStudio está abierto, detente y pídeme cerrarlo; no cierres procesos.
+
+Anota el job_id que devuelva la herramienta. Consulta mcp_r_local_update_status con ese job_id hasta que stage sea completed, failed o cancelled. No afirmes que terminó si no recibes completed. Si se abre PowerShell, indícame que elija RESPALDAR o, si decido asumir el riesgo, NO y luego CONTINUAR-SIN-RESPALDO.
+
+Cuando el estado sea completed, dime que reinicie Codex Desktop y después ejecuta mcp_r_local_health_check y rstudio_health_check en una conversación nueva.
+~~~
+
+La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
+
+Para obtener esta herramienta en una instalación que todavía no la incluye, usa primero el procedimiento manual de [actualización desde GitHub](docs/actualizacion-desde-github.md). Después de instalar esta revisión, Codex podrá actualizar las siguientes revisiones con la herramienta.
+
 ## Usar el CSV estandar de validacion
 
 El instalador incluye el mismo archivo `datos_validacion.csv` para todos los usuarios y lo deja en:

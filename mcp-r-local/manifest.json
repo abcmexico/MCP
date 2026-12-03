@@ -15,7 +15,8 @@
     "fixtures/datos_validacion.csv",
     "DISCLAIMER.md",
     "LICENSE",
-    "docs/actualizacion-desde-github.md"
+    "docs/actualizacion-desde-github.md",
+    "actualizar-desde-github.ps1"
   ],
   "compatibility_reference": {
     "r": "4.6.1",

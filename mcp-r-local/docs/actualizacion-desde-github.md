@@ -1,112 +1,68 @@
 # Actualizar mcp-r-local desde GitHub
 
-Usa este procedimiento para instalar la revisión publicada en `main` y probarla en la carpeta existente. La carpeta final conserva su ubicación:
+Esta actualización reemplaza los archivos del paquete MCP en la misma carpeta final. No actualiza R, RStudio, Quarto ni Julia.
 
-```text
-%USERPROFILE%\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local
-```
+## Actualización solicitada a Codex
 
-El instalador también reconoce las variantes `OneDrive\Documents` y `Documents`. No ejecutes el instalador desde la carpeta final; utiliza una copia nueva del repositorio en Descargas.
+En una conversación nueva o existente de Codex, pega el bloque indicado en la sección “Actualizar mcp-r-local desde GitHub” del [README principal](../README.md). Codex pedirá autorización antes de iniciar. La herramienta solo acepta el repositorio oficial abcmexico/MCP y la rama main.
 
-## Antes de actualizar
+La actualización se realiza en una ventana PowerShell visible e independiente. Codex puede permanecer abierto; cierra RStudio y guarda tus proyectos antes de iniciar. En la ventana visible, el instalador te pedirá elegir RESPALDAR o NO y CONTINUAR-SIN-RESPALDO. El proceso conserva los archivos de entrada y salida y reinstala el CSV estándar desde el repositorio.
 
-1. Guarda tus proyectos y resultados de RStudio.
-2. Cierra RStudio y Codex Desktop para evitar que procesos abiertos mantengan archivos en uso.
-3. No borres ni renombres manualmente la instalación actual.
+Codex consulta el estado usando el job_id y solo informa éxito cuando la herramienta devuelve stage completed. Reinicia Codex Desktop después de ese estado.
 
-## 1. Clona la revisión de GitHub
+## Primera actualización o alternativa manual
+
+Si la instalación actual no incluye mcp_r_local_update_from_github, utiliza PowerShell. El proceso valida el clon, mantiene la misma ruta final y usa el instalador oficial, que ejecuta las comprobaciones antes de promover los archivos.
+
+### 1. Clona main en una carpeta nueva
 
 Abre PowerShell y pega el bloque completo:
 
-```powershell
+~~~powershell
 $ErrorActionPreference = 'Stop'
-
 $descargas = (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
-if ([string]::IsNullOrWhiteSpace($descargas)) {
-  $descargas = Join-Path $env:USERPROFILE 'Downloads'
-}
-
+if ([string]::IsNullOrWhiteSpace($descargas)) { $descargas = Join-Path $env:USERPROFILE 'Downloads' }
 $marca = Get-Date -Format 'yyyyMMdd-HHmmss'
 $fuente = Join-Path $descargas ("mcp-r-source-update-{0}" -f $marca)
 New-Item -ItemType Directory -Path $fuente -Force | Out-Null
 Set-Location -LiteralPath $fuente
-
 git clone --depth 1 --single-branch --branch main https://github.com/abcmexico/MCP.git .\MCP
-if ($LASTEXITCODE -ne 0) {
-  throw 'No se pudo clonar abcmexico/MCP. Conserva este mensaje y detente.'
-}
-
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo clonar abcmexico/MCP.' }
 $origen = Join-Path $fuente 'MCP\mcp-r-local'
-$obligatorios = @(
-  'manifest.json',
-  'package.json',
-  'package-lock.json',
-  'server.js',
-  'Instalar.ps1',
-  'doctor.ps1',
-  'rstudio_bridge.R',
-  'DISCLAIMER.md',
-  'LICENSE',
-  'fixtures\datos_validacion.csv'
-)
-
+$obligatorios = @('manifest.json','package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','actualizar-desde-github.ps1','DISCLAIMER.md','LICENSE','fixtures\datos_validacion.csv')
 foreach ($nombre in $obligatorios) {
-  $archivo = Join-Path $origen $nombre
-  if (-not (Test-Path -LiteralPath $archivo -PathType Leaf)) {
-    throw "La copia de GitHub está incompleta: falta $nombre. No ejecutes el instalador."
+  if (-not (Test-Path -LiteralPath (Join-Path $origen $nombre) -PathType Leaf)) {
+    throw "El clon está incompleto: falta $nombre. Detente."
   }
 }
-
 Set-Location -LiteralPath $origen
-Write-Host "Fuente de GitHub verificada: $((Get-Location).Path)" -ForegroundColor Green
-```
+Write-Host "Fuente verificada: $((Get-Location).Path)" -ForegroundColor Green
+~~~
 
-La carpeta de trabajo tendrá un nombre único con fecha. Así no se mezcla con un clon anterior.
+No uses una carpeta de clon anterior. Si aparece un error, detente y conserva el mensaje.
 
-## 2. Ejecuta el instalador de actualización
+### 2. Ejecuta el instalador
 
-En la misma ventana de PowerShell, pega:
+En la misma PowerShell, ejecuta:
 
-```powershell
+~~~powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\Instalar.ps1
-```
+~~~
 
-El instalador prepara y valida la nueva versión antes de reemplazar la carpeta final. Si ya existe una instalación, elige una opción:
+Si la instalación ya existe, escribe RESPALDAR para conservarla. Si eliges no crear respaldo, escribe NO y después CONTINUAR-SIN-RESPALDO. El instalador cancela si no recibe una de esas respuestas. No muevas ni elimines manualmente la carpeta final.
 
-- Escribe `RESPALDAR` para conservar la versión anterior en una carpeta de respaldo y continuar.
-- Para continuar sin respaldo, escribe `NO` y después `CONTINUAR-SIN-RESPALDO`. Esa opción asume el riesgo y no permite recuperar automáticamente la instalación anterior.
-- Cualquier otra respuesta cancela el reemplazo.
+El instalador prepara dependencias y archivos en una carpeta aislada, preserva entrada y salidas, actualiza solo el bloque [mcp_servers.r] conservando los demás MCP y ejecuta doctor.ps1. El CSV estándar se repone desde GitHub para que la prueba sea reproducible. Espera el mensaje “Instalacion promovida, conectada y verificada.” Si el proceso falla, conserva la ventana y no copies archivos encima.
 
-El instalador conserva la ruta final, actualiza el bloque `[mcp_servers.r]` en la configuración de Codex sin duplicarlo, mantiene los demás MCP y ejecuta el diagnóstico. No pegues manualmente la salida del diagnóstico como si fueran comandos.
+### 3. Reinicia y confirma
 
-## 3. Confirma que la actualización terminó
+Cuando la instalación termine, reinicia Codex Desktop. En una conversación nueva solicita:
 
-Espera a que aparezca:
-
-```text
-Instalacion promovida, conectada y verificada.
-```
-
-Si aparece un error, conserva la ventana y el mensaje completo. No vuelvas a ejecutar bloques posteriores ni copies archivos encima de la instalación.
-
-Al terminar, abre Codex Desktop y en una conversación nueva solicita:
-
-```text
+~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Ejecuta mcp_r_local_health_check.
-Después ejecuta rstudio_health_check.
-Confirma que el paquete corresponde a la instalación local mcp-r-local
-y reporta el estado del puente de RStudio.
-```
+Ejecuta mcp_r_local_health_check y después rstudio_health_check.
+Confirma la versión y la ruta local; informa si bridge_active es true.
+~~~
 
-Para una prueba reproducible del análisis, solicita después la prueba del CSV estándar descrita en el [README de mcp-r-local](../README.md).
+No declares exitosa la prueba funcional hasta que RStudio esté visible y el puente esté activo. Para validar el análisis, usa la prueba del CSV estándar del README.
 
-## Si algo falla
-
-- **No se reconoce `git`:** instala Git, abre PowerShell de nuevo y empieza desde el paso 1.
-- **Falta un archivo obligatorio:** detente. El clon puede estar incompleto o no corresponder a la rama `main`.
-- **Un archivo está en uso o el instalador no puede reemplazar la carpeta:** confirma que Codex Desktop y RStudio estén cerrados. No borres ni muevas la instalación; conserva el error.
-- **El instalador se detiene al actualizar `config.toml`:** no pegues otro bloque `[mcp_servers.r]`. Conserva el mensaje para revisar el archivo y sus respaldos.
-- **Codex no muestra el servidor después de instalar:** verifica que el diagnóstico terminó correctamente y vuelve a abrir Codex Desktop.
-- **El puente no está activo:** inicia RStudio con `MCP-R-Local.Rproj` o solicita a Codex `rstudio_health_check`. No declares funcional la instalación hasta comprobar la sesión visible.

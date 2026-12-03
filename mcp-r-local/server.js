@@ -69,6 +69,28 @@ const tools = [
     description: "Diagnóstico de instalación y conexión; no inicia procesos.",
     inputSchema: { type: "object", properties: {} }
   },
+
+  {
+    name: "mcp_r_local_update_from_github",
+    description: "Descarga main desde abcmexico/MCP y actualiza mcp-r-local en un proceso PowerShell visible e independiente. Exige confirmacion explicita.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repository_url: { type: "string", enum: ["https://github.com/abcmexico/MCP"] },
+        confirm: { type: "boolean" }
+      },
+      required: ["confirm"]
+    }
+  },
+  {
+    name: "mcp_r_local_update_status",
+    description: "Consulta el progreso de una actualizacion de mcp-r-local iniciada desde GitHub.",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
+      required: ["job_id"]
+    }
+  },
   {
     name: "mcp_r_local_capabilities",
     description: "Lista capacidades del MCP local.",
@@ -247,6 +269,170 @@ function executeProcess(command, args, options = {}) {
 async function sha256(file) {
   return crypto.createHash("sha256").update(await fs.readFile(file)).digest("hex");
 }
+
+function mcpUpdateJobsRoot() {
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "mcp-r-local", "updates");
+}
+
+async function readMcpUpdateJob(jobId) {
+  if (!/^[a-f0-9-]{36}$/i.test(String(jobId || ""))) {
+    throw new Error("El identificador de actualización no es válido.");
+  }
+  const file = path.join(mcpUpdateJobsRoot(), String(jobId).toLowerCase() + ".json");
+  try {
+    return JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function writeMcpUpdateJob(jobId, value) {
+  const root = mcpUpdateJobsRoot();
+  await fs.mkdir(root, { recursive: true });
+  const file = path.join(root, jobId + ".json");
+  const temp = file + ".tmp-" + crypto.randomUUID();
+  await fs.writeFile(temp, JSON.stringify(value, null, 2), "utf8");
+  await fs.rename(temp, file);
+}
+
+async function startMcpGithubUpdate(repositoryUrl, confirm) {
+  const officialRepository = "https://github.com/abcmexico/MCP";
+  if (confirm !== true) {
+    return {
+      ok: false,
+      stage: "confirmation_required",
+      requires_confirmation: true,
+      message: "La actualización descargará main desde abcmexico/MCP, conservará entrada y salidas, actualizará la instalación local y abrirá una ventana PowerShell visible. Confirma antes de continuar."
+    };
+  }
+  if (repositoryUrl && repositoryUrl !== officialRepository) {
+    return { ok: false, stage: "repository_blocked", message: "Solo se permite actualizar desde https://github.com/abcmexico/MCP." };
+  }
+  if (process.platform !== "win32") {
+    return { ok: false, stage: "unsupported_platform", message: "La actualización automática solo está disponible en Windows 10/11." };
+  }
+  const normalizedRoot = path.resolve(packageRoot);
+  if (path.basename(normalizedRoot).toLowerCase() !== "mcp-r-local" ||
+      !/[\\/]ChatGPT[\\/]MCP[\\/]mcp-r-local$/i.test(normalizedRoot)) {
+    return { ok: false, stage: "installation_path_blocked", message: "El servidor no está ejecutándose desde la carpeta final ChatGPT\\MCP\\mcp-r-local." };
+  }
+  const currentManifest = JSON.parse(await fs.readFile(path.join(normalizedRoot, "manifest.json"), "utf8"));
+  if (currentManifest.name !== "mcp-r-local") {
+    return { ok: false, stage: "installation_identity_blocked", message: "La carpeta actual no contiene el manifiesto de mcp-r-local." };
+  }
+  const installationState = JSON.parse(await fs.readFile(path.join(normalizedRoot, "runtime", "install-state.json"), "utf8"));
+  if (installationState.ok !== true || path.resolve(installationState.target || "") !== normalizedRoot) {
+    return { ok: false, stage: "installation_unverified", message: "El diagnóstico persistido no confirma esta ruta de instalación. Ejecuta doctor.ps1 antes de actualizar." };
+  }
+  const processes = await processState();
+  if (processes.any_running) {
+    return {
+      ok: false,
+      stage: "close_rstudio_first",
+      requires_user_action: true,
+      message: "Guarda tu trabajo y cierra RStudio antes de actualizar. El MCP no cerrará procesos.",
+      process_state: processes
+    };
+  }
+
+  const jobsRoot = mcpUpdateJobsRoot();
+  await fs.mkdir(jobsRoot, { recursive: true });
+  const lockFile = path.join(jobsRoot, "active-update.json");
+  try {
+    const lock = JSON.parse(await fs.readFile(lockFile, "utf8"));
+    const state = lock.job_id ? await readMcpUpdateJob(lock.job_id) : null;
+    const terminal = state && ["completed", "failed", "cancelled"].includes(state.stage);
+    const created = Date.parse(lock.created_at || "");
+    const stale = !Number.isFinite(created) || Date.now() - created > 6 * 60 * 60 * 1000;
+    if (!terminal && !stale) {
+      return {
+        ok: false,
+        stage: "update_already_running",
+        job_id: lock.job_id || null,
+        message: "Ya existe una actualización en curso. Consulta mcp_r_local_update_status antes de iniciar otra."
+      };
+    }
+    await fs.rm(lockFile, { force: true });
+  } catch (error) {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    if (error instanceof SyntaxError) await fs.rm(lockFile, { force: true });
+  }
+
+  const jobId = crypto.randomUUID();
+  try {
+    await fs.writeFile(lockFile, JSON.stringify({ job_id: jobId, created_at: new Date().toISOString() }), { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      return { ok: false, stage: "update_already_running", message: "Otra actualización acaba de iniciar. Consulta mcp_r_local_update_status antes de continuar." };
+    }
+    throw error;
+  }
+
+  let taskRoot;
+  try {
+    taskRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mcp-r-local-update-" + jobId.slice(0, 8) + "-"));
+    const sourceScript = path.join(normalizedRoot, "actualizar-desde-github.ps1");
+    const helperScript = path.join(taskRoot, "actualizar-desde-github.ps1");
+    await fs.copyFile(sourceScript, helperScript);
+    await fs.writeFile(path.join(taskRoot, "update-request.json"), JSON.stringify({
+      job_id: jobId,
+      repository_url: officialRepository,
+      branch: "main",
+      expected_install_root: normalizedRoot
+    }, null, 2), "utf8");
+    await writeMcpUpdateJob(jobId, {
+      job_id: jobId,
+      stage: "queued",
+      message: "Actualización aceptada; se abrirá una ventana PowerShell visible.",
+      repository: officialRepository,
+      branch: "main",
+      install_root: normalizedRoot,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    });
+
+    const launcher = "$s=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_SCRIPT'); $j=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_JOB'); if (-not (Test-Path -LiteralPath $s -PathType Leaf)) { throw 'No se encontro el actualizador temporal.' }; $a='-NoLogo -NoExit -ExecutionPolicy Bypass -File "'+$s+'" -JobId '+$j; $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WorkingDirectory (Split-Path -Parent $s) -WindowStyle Normal -PassThru; Write-Output $p.Id";
+    const launched = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", launcher], {
+      timeoutMs: 20000,
+      env: { MCP_R_LOCAL_UPDATE_SCRIPT: helperScript, MCP_R_LOCAL_UPDATE_JOB: jobId }
+    });
+    const processId = Number(launched.stdout.trim().split(/\s+/).pop());
+    if (launched.code !== 0 || !Number.isInteger(processId) || processId <= 0) {
+      throw new Error((launched.stderr || launched.stdout || "No se pudo abrir PowerShell visible.").trim());
+    }
+    return {
+      ok: true,
+      stage: "started",
+      job_id: jobId,
+      process_id: processId,
+      message: "Se abrió PowerShell visible. Completa allí la opción de respaldo. Codex puede permanecer abierto; consulta mcp_r_local_update_status hasta que stage sea completed, failed o cancelled."
+    };
+  } catch (error) {
+    await writeMcpUpdateJob(jobId, {
+      job_id: jobId,
+      stage: "failed",
+      message: error.message,
+      repository: officialRepository,
+      branch: "main",
+      install_root: normalizedRoot,
+      updated_at: new Date().toISOString()
+    });
+    try {
+      const lock = JSON.parse(await fs.readFile(lockFile, "utf8"));
+      if (lock.job_id === jobId) await fs.rm(lockFile, { force: true });
+    } catch {}
+    throw error;
+  }
+}
+
+async function mcpGithubUpdateStatus(jobId) {
+  const state = await readMcpUpdateJob(jobId);
+  if (!state) return { ok: false, stage: "not_found", message: "No se encontró ese trabajo de actualización en este usuario de Windows." };
+  return { ok: true, ...state };
+}
+
 
 async function processState() {
   if (process.platform !== "win32") {
@@ -922,6 +1108,15 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   const name = request.params.name;
   const args = request.params.arguments || {};
   try {
+    if (name === "mcp_r_local_update_from_github") {
+      const update = await startMcpGithubUpdate(args.repository_url, args.confirm === true);
+      const nonErrorStages = ["confirmation_required", "close_rstudio_first", "update_already_running"];
+      return result(update, !update.ok && !nonErrorStages.includes(update.stage));
+    }
+    if (name === "mcp_r_local_update_status") {
+      const status = await mcpGithubUpdateStatus(args.job_id);
+      return result(status, !status.ok && status.stage !== "not_found");
+    }
     if (name === "mcp_r_local_health_check") return result(await health());
     if (name === "mcp_r_local_capabilities") return result({
       ok: true,

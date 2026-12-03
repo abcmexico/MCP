@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md')
+$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
@@ -233,6 +233,21 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
     updated_at = (Get-Date).ToString('o')
   }
   $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stageRuntimeDir 'install-state.json') -Encoding utf8
+
+  if (Test-Path -LiteralPath $targetRoot -PathType Container) {
+    foreach ($folderName in @('entrada','salidas')) {
+      $existingFolder = Join-Path $targetRoot $folderName
+      $stagedFolder = Join-Path $stageRoot $folderName
+      if (Test-Path -LiteralPath $existingFolder -PathType Container) {
+        Get-ChildItem -LiteralPath $existingFolder -Force |
+          Where-Object { -not ($folderName -eq 'entrada' -and $_.Name -ieq 'datos_validacion.csv') } |
+          ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $stagedFolder -Recurse -Force
+          }
+      }
+    }
+    Write-Host 'Se conservaron los archivos existentes de entrada y salidas.' -ForegroundColor Green
+  }
 
   if (Test-Path -LiteralPath $targetRoot) {
     $answer = Read-Host 'La instalacion actual esta lista para ser reemplazada. Escribe RESPALDAR para conservarla o NO para continuar bajo tu responsabilidad'

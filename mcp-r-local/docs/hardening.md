@@ -26,3 +26,8 @@ Este paquete aplica estos controles:
 22. MCP Inspector es opcional y solo valida initialize/tools/list; no ejecuta herramientas R ni inicia RStudio.
 
 Si una etapa falla, conserva la ventana de PowerShell y el mensaje completo. No continúes pegando comandos posteriores.
+
+23. La actualización de mcp-r-local desde GitHub se ejecuta en un proceso PowerShell independiente y visible, limitado al repositorio abcmexico/MCP y a main; exige confirmación explícita y bloquea actualizaciones simultáneas.
+24. El actualizador valida el clon, su manifiesto, los archivos requeridos, el commit de origen, install-state.json y doctor.ps1 antes de reportar éxito; solicita una decisión de respaldo mediante el instalador existente.
+25. El instalador conserva entrada y salidas al reemplazar la versión; el CSV estándar datos_validacion.csv se vuelve a instalar desde el repositorio para mantener una prueba reproducible.
+26. El MCP registra el estado de actualización fuera de la carpeta reemplazada y ofrece una herramienta de consulta por job_id; el reinicio de Codex se solicita solo después del diagnóstico correcto.
