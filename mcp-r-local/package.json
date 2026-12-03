@@ -9,6 +9,6 @@
     "test": "node tests/static-check.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.0.4"
+    "@modelcontextprotocol/sdk": "1.20.2"
   }
 }
