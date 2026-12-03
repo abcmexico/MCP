@@ -23,6 +23,7 @@ const profileFile = path.join(packageRoot, ".Rprofile.mcp-r-local");
 const bridgeScript = path.join(packageRoot, "rstudio_bridge.R");
 const projectFile = path.join(packageRoot, "MCP-R-Local.Rproj");
 const bridgeToken = process.env.MCP_R_LOCAL_BRIDGE_TOKEN || crypto.randomBytes(32).toString("hex");
+const bridgeId = crypto.randomUUID();
 const MAX_CODE_BYTES = 64 * 1024;
 const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
@@ -253,7 +254,7 @@ async function bridgeState() {
     const state = JSON.parse(await fs.readFile(bridgeStateFile, "utf8"));
     return {
       ...state,
-      active: ["ready", "command_received"].includes(state.status) && Date.now() - stat.mtimeMs < 15000
+      active: state.bridge_id === bridgeId && ["ready", "command_received"].includes(state.status) && Date.now() - stat.mtimeMs < 15000
     };
   } catch {
     return { active: false, status: "not_connected", path: bridgeStateFile };
@@ -394,7 +395,7 @@ async function visibleExecution(code, inputFiles) {
     await fs.mkdir(requestRoot, { recursive: true });
     await fs.writeFile(
       path.join(requestRoot, id + ".json"),
-      JSON.stringify({ id, marker: id, token: bridgeToken, code: wrapped }, null, 2),
+      JSON.stringify({ id, marker: id, bridge_id: bridgeId, token: bridgeToken, code: wrapped }, null, 2),
       "utf8"
     );
     const deadline = Date.now() + 120000;
@@ -468,6 +469,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
           MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
           MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
           MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
+          MCP_R_LOCAL_BRIDGE_ID: bridgeId,
           R_LIBS_USER: rLibrary
         }
       });
