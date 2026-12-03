@@ -12,7 +12,10 @@
     "MCP-R-Local.Rproj",
     "validar-inspector.ps1",
     "validar-lock.mjs",
-    "fixtures/datos_validacion.csv"
+    "fixtures/datos_validacion.csv",
+    "DISCLAIMER.md",
+    "LICENSE",
+    "docs/actualizacion-desde-github.md"
   ],
   "compatibility_reference": {
     "r": "4.6.1",
