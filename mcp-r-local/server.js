@@ -275,13 +275,17 @@ function mcpUpdateJobsRoot() {
   return path.join(localAppData, "mcp-r-local", "updates");
 }
 
+function parseJsonFileContents(contents) {
+  return JSON.parse(String(contents).replace(/^\\uFEFF/, ""));
+}
+
 async function readMcpUpdateJob(jobId) {
   if (!/^[a-f0-9-]{36}$/i.test(String(jobId || ""))) {
     throw new Error("El identificador de actualización no es válido.");
   }
   const file = path.join(mcpUpdateJobsRoot(), String(jobId).toLowerCase() + ".json");
   try {
-    return JSON.parse(await fs.readFile(file, "utf8"));
+    return parseJsonFileContents(await fs.readFile(file, "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -322,7 +326,7 @@ async function startMcpGithubUpdate(repositoryUrl, confirm) {
   if (currentManifest.name !== "mcp-r-local") {
     return { ok: false, stage: "installation_identity_blocked", message: "La carpeta actual no contiene el manifiesto de mcp-r-local." };
   }
-  const installationState = JSON.parse(await fs.readFile(path.join(normalizedRoot, "runtime", "install-state.json"), "utf8"));
+  const installationState = parseJsonFileContents(await fs.readFile(path.join(normalizedRoot, "runtime", "install-state.json"), "utf8"));
   if (installationState.ok !== true || path.resolve(installationState.target || "") !== normalizedRoot) {
     return { ok: false, stage: "installation_unverified", message: "El diagnóstico persistido no confirma esta ruta de instalación. Ejecuta doctor.ps1 antes de actualizar." };
   }
