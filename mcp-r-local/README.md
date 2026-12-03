@@ -56,7 +56,8 @@ $required = @(
   'Instalar.ps1',
   'doctor.ps1',
   'rstudio_bridge.R',
-  'validar-inspector.ps1'
+  'validar-inspector.ps1',
+  'validar-lock.mjs'
 )
 
 foreach ($name in $required) {
