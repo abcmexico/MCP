@@ -18,7 +18,8 @@ try {
   $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
   $lock = Get-Content -LiteralPath (Join-Path $root 'package-lock.json') -Raw | ConvertFrom-Json
   $packageSdk = [string]$package.dependencies.'@modelcontextprotocol/sdk'
-  $lockRootSdk = [string]$lock.packages.''.dependencies.'@modelcontextprotocol/sdk'
+  $lockRootProperty = $lock.packages.PSObject.Properties | Where-Object Name -eq '' | Select-Object -First 1
+  $lockRootSdk = if ($lockRootProperty) { [string]$lockRootProperty.Value.dependencies.'@modelcontextprotocol/sdk' } else { '' }
   $resolvedSdkProperty = $lock.packages.PSObject.Properties | Where-Object Name -eq 'node_modules/@modelcontextprotocol/sdk' | Select-Object -First 1
   $resolvedSdk = if ($resolvedSdkProperty) { [string]$resolvedSdkProperty.Value.version } else { '' }
   if ($packageSdk -ne $lockRootSdk -or $packageSdk -ne $resolvedSdk) {
