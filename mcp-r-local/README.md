@@ -57,22 +57,17 @@ Si una línea muestra un error, detén el proceso. No ejecutes las líneas sigui
 - Se limitan a 20 los archivos de entrada, con máximo de 100 MiB por archivo y 64 KiB de código R.
 - El diagnóstico valida las versiones del SDK, las rutas generadas, el estado de instalación y los paquetes R privados.
 
-## Conectar Codex
+## Conectar Codex automáticamente
 
-Desde la instalación final abre:
+El instalador actualiza automáticamente:
 
-~~~powershell
-Set-Location -LiteralPath 'C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local'
-notepad .\codex-mcp-r.toml
-~~~
+    %USERPROFILE%\.codex\config.toml
 
-Copia el bloque completo desde [mcp_servers.r]. Luego abre:
+Antes de modificarlo crea una copia de respaldo con fecha. Conserva todos los demás MCP y reemplaza únicamente el bloque [mcp_servers.r]. Si detecta más de un bloque [mcp_servers.r], se detiene sin modificar la configuración.
 
-~~~powershell
-notepad (Join-Path $env:USERPROFILE '.codex\config.toml')
-~~~
+Al terminar la instalación, reinicia Codex Desktop para cargar el MCP. No necesitas abrir Notepad ni copiar el bloque manualmente.
 
-Antes de pegarlo, verifica que no exista ya otro bloque [mcp_servers.r]. No borres otros MCP. Guarda, cierra el Bloc de notas y reinicia Codex Desktop.
+El diagnóstico confirma que la configuración automática contiene exactamente un bloque [mcp_servers.r].
 
 ## Prueba visible
 
@@ -116,4 +111,4 @@ Y que el clon se hizo con:
 
 ## Seguridad y licencia
 
-El instalador no modifica .codex\config.toml. Las instalaciones existentes requieren RESPALDAR y se conservan como copia recuperable. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. Si una etapa falla, no continúes pegando comandos posteriores. El proyecto upstream declara MIT; consulta UPSTREAM.md.
+El instalador actualiza .codex\config.toml automáticamente y conserva un respaldo junto al archivo. Las instalaciones existentes requieren RESPALDAR y se conservan como copia recuperable. Las dependencias Node están fijadas en package-lock.json; npm se ejecuta con --ignore-scripts. Si una etapa falla, no continúes pegando comandos posteriores. El proyecto upstream declara MIT; consulta UPSTREAM.md.
