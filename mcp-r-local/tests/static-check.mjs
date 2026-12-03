@@ -15,7 +15,9 @@ const serverRequired = [
   "MAX_CODE_BYTES",
   "MAX_INPUT_FILE_BYTES",
   "mcp_output_file <- function",
-  "mcp_output_file("
+  "mcp_output_file(",
+  "mcp_env <- new.env",
+  "envir=mcp_env"
 ];
 const bridgeRequired = [
   "MCP_R_LOCAL_BRIDGE_TOKEN",
