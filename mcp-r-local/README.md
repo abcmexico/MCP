@@ -25,6 +25,8 @@ Si OneDrive utiliza Documents, se usa esa variante. El clon de trabajo queda fue
 - Node.js LTS y npm.
 - R y Rscript.
 - RStudio.
+- Quarto.
+- Julia.
 - Conexión a Internet durante la instalación de dependencias.
 
 ## Instalación desde cero
@@ -53,7 +55,8 @@ $required = @(
   'server.js',
   'Instalar.ps1',
   'doctor.ps1',
-  'rstudio_bridge.R'
+  'rstudio_bridge.R',
+  'validar-inspector.ps1'
 )
 
 foreach ($name in $required) {
@@ -126,6 +129,45 @@ Si RStudio está cerrado, usa rstudio_start_visible_session.
 
 La respuesta debe informar la instalación, el proceso visible de RStudio y el estado del puente.
 
+Si RStudio ya está abierto, el MCP intenta reutilizar primero una sesión visible cuyo puente ya esté activo. Si detecta una ventana visible sin puente, no la cierra ni la modifica a la fuerza: indica que debes abrir `MCP-R-Local.Rproj` o reiniciar RStudio para cargar el puente. Si no hay una sesión visible, `analizar_rstudio` puede iniciar automáticamente RStudio con el proyecto MCP. El código se envía a la consola visible con `rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)`, por lo que puedes observar cómo se crean o modifican objetos y resultados.
+
+## Verificación del entorno
+
+Desde una conversación nueva de Codex puedes escribir:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta r_environment_health_check.
+Verifica R/RStudio, Quarto, Julia, los paquetes R del puente,
+Git, Node.js LTS y npm.
+Informa versiones instaladas, versiones estables oficiales,
+paquetes faltantes y la referencia de compatibilidad.
+Si existe una actualización, pregúntame antes de abrir instaladores.
+~~~
+
+El MCP consulta CRAN para R, Posit para RStudio, Quarto y Node.js, Julia, Git for Windows y npm usando sus fuentes oficiales. También revisa los paquetes `jsonlite`, `later` y `rstudioapi`; `devtools` y `roxygen2` se reportan como opcionales para las operaciones de paquetes. La referencia de compatibilidad mantenida es R 4.6.1, RStudio 2026.09.0+174 y Node.js 24.14.0 en Windows 10/11. La detección y comparación no actualizan nada.
+
+Solo después de que el usuario confirme se puede solicitar:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta r_environment_update con component="both" y confirm=true.
+~~~
+
+La actualización solo cubre R y RStudio: descarga únicamente instaladores oficiales y los abre de forma interactiva. No usa instalación silenciosa, no cierra RStudio automáticamente y no afirma que una actualización terminó. Para Quarto, Julia, Git, Node.js, npm o paquetes R, el diagnóstico informa la versión y la fuente oficial para que la actualización se decida por separado.
+
+## Validación adicional con MCP Inspector
+
+Esta validación es opcional y no forma parte de la instalación normal. Desde la carpeta final, en una ventana nueva de PowerShell, ejecuta:
+
+~~~powershell
+Set-Location 'C:\Users\TU_USUARIO\OneDrive\Documentos\ChatGPT\MCP\mcp-r-local'
+.\validar-inspector.ps1
+~~~
+
+El script usa MCP Inspector en modo CLI para comprobar el protocolo MCP mediante `initialize` y `tools/list`. No ejecuta herramientas R, no inicia RStudio y no modifica datos. La primera ejecución puede descargar temporalmente MCP Inspector mediante `npx`.
+
+
 ## Usar un CSV
 
 Copia el archivo CSV con el Explorador de archivos o desde PowerShell a:
@@ -156,6 +198,8 @@ La respuesta debe incluir:
 Las instrucciones para estas operaciones se escriben en Codex:
 
 - r_execute
+- r_environment_health_check
+- r_environment_update
 - r_list_packages
 - r_workspace_ls
 - r_test_package
@@ -171,7 +215,10 @@ El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola v
 - Si falta mcp-r-local, confirma que clonaste https://github.com/abcmexico/MCP.git y que la ruta termina en mcp-r-local.
 - Si falta Node.js, npm, R o RStudio, instala el requisito y vuelve a ejecutar Instalar.ps1.
 - Si el diagnóstico indica bloques duplicados, corrige config.toml manualmente o restaura el respaldo creado por el instalador.
-- Si RStudio permanece abierto desde una sesión anterior de Codex, ciérralo y vuelve a solicitar rstudio_start_visible_session.
+- Si RStudio está visible sin puente, abre MCP-R-Local.Rproj o reinicia RStudio; el MCP no cierra esa sesión automáticamente.
+- Si falta Quarto, Julia o Git, instala el requisito y vuelve a ejecutar el diagnóstico.
+- Si faltan paquetes R, ejecuta Instalar.ps1 para reconstruir la biblioteca privada del MCP.
+- Si el Inspector falla, revisa Node.js y npx; la validación es opcional y no invalida por sí sola la instalación del MCP.
 - Conserva la ventana de PowerShell y el mensaje completo de cualquier error.
 
 ## Seguridad y licencia
