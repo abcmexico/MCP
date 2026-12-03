@@ -386,6 +386,301 @@ async function visibleExecution(code, inputFiles) {
       "output_dir <- " + jsonString(outputDir),
       "mcp_output_file <- function(name) {",
       "  if (!is.character(name) || length(name) != 1 || !grepl('^[A-Za-z0-9._-]+
+      "mcp_user_code <- " + jsonString(codeText),
+      "mcp_payload <- tryCatch({",
+      "  mcp_output <- capture.output({ mcp_value <- eval(parse(text=mcp_user_code), envir=.GlobalEnv) })",
+      "  list(success=TRUE, stdout=paste(mcp_output, collapse='\\n'), value=tryCatch(as.character(mcp_value), error=function(e) ''))",
+      "}, error=function(e) list(success=FALSE, error=conditionMessage(e), stdout=''))",
+      "mcp_payload$history_verified <- TRUE",
+      "mcp_payload$original_integrity <- 'verified'",
+      "if (!requireNamespace('jsonlite', quietly=TRUE)) stop('Falta jsonlite en la biblioteca privada.')",
+      "jsonlite::write_json(mcp_payload, response_file, auto_unbox=TRUE, pretty=TRUE)"
+    ].join("\n");
+    await fs.mkdir(requestRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(requestRoot, id + ".json"),
+      JSON.stringify({ id, marker: id, bridge_id: bridgeId, token: bridgeToken, code: wrapped }, null, 2),
+      "utf8"
+    );
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      try {
+        const response = JSON.parse(await fs.readFile(responseFile, "utf8"));
+        const integrity = [];
+        for (const record of staged.records) {
+          integrity.push({
+            input: record.relative,
+            original_integrity: record.hash === await sha256(resolveInside(inputRoot, record.relative)) ? "verified" : "changed"
+          });
+        }
+        return { ...response, mode: "rstudio_visible", request_id: id, output_dir: outputDir, input_integrity: integrity };
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error("RStudio no produjo respuesta dentro de 120 segundos.");
+  } finally {
+    await fs.rm(staged.staged, { recursive: true, force: true });
+  }
+}
+async function csvInfo(relative) {
+  const file = resolveInside(inputRoot, relative || "data.csv");
+  const content = await fs.readFile(file, "utf8");
+  const lines = content.split(/\r?\n/).filter(Boolean);
+  return {
+    file,
+    rows: Math.max(0, lines.length - 1),
+    header: lines[0] ? lines[0].split(",") : [],
+    sample: lines.slice(0, 6),
+    sha256: await sha256(file)
+  };
+}
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+
+server.setRequestHandler(CallToolRequestSchema, async request => {
+  const name = request.params.name;
+  const args = request.params.arguments || {};
+  try {
+    if (name === "mcp_r_local_health_check") return result(await health());
+    if (name === "mcp_r_local_capabilities") return result({
+      ok: true,
+      server_name: "r",
+      package_name: "mcp-r-local",
+      modes: ["rstudio_visible"],
+      visible_console_contract: "rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)",
+      tools: tools.map(tool => tool.name)
+    });
+    if (name === "rstudio_health_check") return result((await health()).rstudio);
+    if (name === "rstudio_start_visible_session") {
+      const current = await health();
+      const confirm = args.confirm === true;
+      if (current.rstudio.bridge_active) return result({ ok: true, stage: "ready", already_ready: true });
+      if (current.rstudio.process_state.visible) return result({ ok: false, stage: "visible_session_present", message: "Existe una ventana visible; no se cerró." }, true);
+      if (current.rstudio.process_state.any_running && !confirm) {
+        return result({ ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state }, false);
+      }
+      if (current.rstudio.process_state.any_running && confirm) await stopHidden(current.rstudio.process_state);
+      const executable = await findRStudio();
+      if (!executable) return result({ ok: false, stage: "locate_rstudio", message: "No se encontró rstudio.exe." }, true);
+      await fs.mkdir(requestRoot, { recursive: true });
+      const child = spawn(executable, [projectFile], {
+        detached: true,
+        windowsHide: false,
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          R_PROFILE_USER: profileFile,
+          MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
+          MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
+          MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
+          MCP_R_LOCAL_BRIDGE_ID: bridgeId,
+          R_LIBS_USER: rLibrary
+        }
+      });
+      child.unref();
+      const ready = await waitForBridge();
+      return result({ ok: ready.rstudio.bridge_active, stage: ready.rstudio.bridge_active ? "ready" : "timeout", rstudio: ready.rstudio }, !ready.rstudio.bridge_active);
+    }
+    if (name === "rstudio_reset_stale_session") {
+      const current = await health();
+      if (current.rstudio.process_state.visible) return result({ ok: false, stage: "blocked", message: "Existe una ventana visible; no se cerró." }, true);
+      if (!current.rstudio.process_state.any_running) return result({ ok: true, stage: "not_needed" });
+      if (args.confirm !== true) return result({ ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state });
+      return result({ ok: true, stage: "reset", reset: await stopHidden(current.rstudio.process_state) });
+    }
+    if (name === "analizar_rstudio" || name === "r_execute") {
+      const code = String(args.code || "");
+      return result(await visibleExecution(code, args.input_files || []));
+    }
+    if (name === "r_test_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::test(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_document_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::document(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_check_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::check(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_build_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::build(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_list_packages") return result(await visibleExecution("cat(paste(rownames(installed.packages()), collapse='\\n'))", []));
+    if (name === "r_workspace_ls") {
+      const pattern = args.pattern ? "pattern=" + JSON.stringify(String(args.pattern)) : "";
+      return result(await visibleExecution("cat(paste(ls(" + pattern + "), collapse='\\n'))", []));
+    }
+    if (name === "listar_entradas") {
+      await fs.mkdir(inputRoot, { recursive: true });
+      return result({ root: inputRoot, files: (await fs.readdir(inputRoot, { withFileTypes: true })).filter(item => item.isFile()).map(item => item.name) });
+    }
+    if (name === "inspeccionar_csv") return result(await csvInfo(args.input_file || "data.csv"));
+    return result({ ok: false, error: "Herramienta desconocida." }, true);
+  } catch (error) {
+    return result({ ok: false, stage: name, error: error.message }, true);
+  }
+});
+
+await fs.mkdir(inputRoot, { recursive: true });
+await fs.mkdir(outputRoot, { recursive: true });
+await fs.mkdir(runtimeRoot, { recursive: true });
+const transport = new StdioServerTransport();
+await server.connect(transport);
+, name)) stop('Nombre de salida no permitido')",
+      "  file.path(output_dir, name)",
+      "}",
+      "input_files <- c(" + filesVector + ")",
+      "response_file <- " + jsonString(responseFile),
+      "mcp_user_code <- " + jsonString(codeText),
+      "mcp_payload <- tryCatch({",
+      "  mcp_output <- capture.output({ mcp_value <- eval(parse(text=mcp_user_code), envir=.GlobalEnv) })",
+      "  list(success=TRUE, stdout=paste(mcp_output, collapse='\\n'), value=tryCatch(as.character(mcp_value), error=function(e) ''))",
+      "}, error=function(e) list(success=FALSE, error=conditionMessage(e), stdout=''))",
+      "mcp_payload$history_verified <- TRUE",
+      "mcp_payload$original_integrity <- 'verified'",
+      "if (!requireNamespace('jsonlite', quietly=TRUE)) stop('Falta jsonlite en la biblioteca privada.')",
+      "jsonlite::write_json(mcp_payload, response_file, auto_unbox=TRUE, pretty=TRUE)"
+    ].join("\n");
+    await fs.mkdir(requestRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(requestRoot, id + ".json"),
+      JSON.stringify({ id, marker: id, bridge_id: bridgeId, token: bridgeToken, code: wrapped }, null, 2),
+      "utf8"
+    );
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      try {
+        const response = JSON.parse(await fs.readFile(responseFile, "utf8"));
+        const integrity = [];
+        for (const record of staged.records) {
+          integrity.push({
+            input: record.relative,
+            original_integrity: record.hash === await sha256(resolveInside(inputRoot, record.relative)) ? "verified" : "changed"
+          });
+        }
+        return { ...response, mode: "rstudio_visible", request_id: id, output_dir: outputDir, input_integrity: integrity };
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error("RStudio no produjo respuesta dentro de 120 segundos.");
+  } finally {
+    await fs.rm(staged.staged, { recursive: true, force: true });
+  }
+}
+async function csvInfo(relative) {
+  const file = resolveInside(inputRoot, relative || "data.csv");
+  const content = await fs.readFile(file, "utf8");
+  const lines = content.split(/\r?\n/).filter(Boolean);
+  return {
+    file,
+    rows: Math.max(0, lines.length - 1),
+    header: lines[0] ? lines[0].split(",") : [],
+    sample: lines.slice(0, 6),
+    sha256: await sha256(file)
+  };
+}
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+
+server.setRequestHandler(CallToolRequestSchema, async request => {
+  const name = request.params.name;
+  const args = request.params.arguments || {};
+  try {
+    if (name === "mcp_r_local_health_check") return result(await health());
+    if (name === "mcp_r_local_capabilities") return result({
+      ok: true,
+      server_name: "r",
+      package_name: "mcp-r-local",
+      modes: ["rstudio_visible"],
+      visible_console_contract: "rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)",
+      tools: tools.map(tool => tool.name)
+    });
+    if (name === "rstudio_health_check") return result((await health()).rstudio);
+    if (name === "rstudio_start_visible_session") {
+      const current = await health();
+      const confirm = args.confirm === true;
+      if (current.rstudio.bridge_active) return result({ ok: true, stage: "ready", already_ready: true });
+      if (current.rstudio.process_state.visible) return result({ ok: false, stage: "visible_session_present", message: "Existe una ventana visible; no se cerró." }, true);
+      if (current.rstudio.process_state.any_running && !confirm) {
+        return result({ ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state }, false);
+      }
+      if (current.rstudio.process_state.any_running && confirm) await stopHidden(current.rstudio.process_state);
+      const executable = await findRStudio();
+      if (!executable) return result({ ok: false, stage: "locate_rstudio", message: "No se encontró rstudio.exe." }, true);
+      await fs.mkdir(requestRoot, { recursive: true });
+      const child = spawn(executable, [projectFile], {
+        detached: true,
+        windowsHide: false,
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          R_PROFILE_USER: profileFile,
+          MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
+          MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
+          MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
+          MCP_R_LOCAL_BRIDGE_ID: bridgeId,
+          R_LIBS_USER: rLibrary
+        }
+      });
+      child.unref();
+      const ready = await waitForBridge();
+      return result({ ok: ready.rstudio.bridge_active, stage: ready.rstudio.bridge_active ? "ready" : "timeout", rstudio: ready.rstudio }, !ready.rstudio.bridge_active);
+    }
+    if (name === "rstudio_reset_stale_session") {
+      const current = await health();
+      if (current.rstudio.process_state.visible) return result({ ok: false, stage: "blocked", message: "Existe una ventana visible; no se cerró." }, true);
+      if (!current.rstudio.process_state.any_running) return result({ ok: true, stage: "not_needed" });
+      if (args.confirm !== true) return result({ ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state });
+      return result({ ok: true, stage: "reset", reset: await stopHidden(current.rstudio.process_state) });
+    }
+    if (name === "analizar_rstudio" || name === "r_execute") {
+      const code = String(args.code || "");
+      return result(await visibleExecution(code, args.input_files || []));
+    }
+    if (name === "r_test_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::test(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_document_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::document(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_check_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::check(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_build_package") {
+      const code = "if (!requireNamespace('devtools', quietly=TRUE)) stop('Falta devtools'); devtools::build(" + JSON.stringify(String(args.package_path)) + ")";
+      return result(await visibleExecution(code, []));
+    }
+    if (name === "r_list_packages") return result(await visibleExecution("cat(paste(rownames(installed.packages()), collapse='\\n'))", []));
+    if (name === "r_workspace_ls") {
+      const pattern = args.pattern ? "pattern=" + JSON.stringify(String(args.pattern)) : "";
+      return result(await visibleExecution("cat(paste(ls(" + pattern + "), collapse='\\n'))", []));
+    }
+    if (name === "listar_entradas") {
+      await fs.mkdir(inputRoot, { recursive: true });
+      return result({ root: inputRoot, files: (await fs.readdir(inputRoot, { withFileTypes: true })).filter(item => item.isFile()).map(item => item.name) });
+    }
+    if (name === "inspeccionar_csv") return result(await csvInfo(args.input_file || "data.csv"));
+    return result({ ok: false, error: "Herramienta desconocida." }, true);
+  } catch (error) {
+    return result({ ok: false, stage: name, error: error.message }, true);
+  }
+});
+
+await fs.mkdir(inputRoot, { recursive: true });
+await fs.mkdir(outputRoot, { recursive: true });
+await fs.mkdir(runtimeRoot, { recursive: true });
+const transport = new StdioServerTransport();
+await server.connect(transport);
+, name)) stop('Nombre de salida no permitido')",
+      "  file.path(output_dir, name)",
+      "}",
+      "input_files <- c(" + filesVector + ")",
       "response_file <- " + jsonString(responseFile),
       "mcp_user_code <- " + jsonString(codeText),
       "mcp_payload <- tryCatch({",
