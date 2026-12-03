@@ -12,11 +12,11 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.name -ne 'mcp-r-local') { throw 'El manifiesto no corresponde a mcp-r-local.' }
-if ($manifest.version -ne '0.7.0') { throw "Versión no esperada: $($manifest.version)." }
+if ($manifest.version -ne '0.7.0') { throw "Version no esperada: $($manifest.version)." }
 
 foreach ($name in $required) {
   if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $name) -PathType Leaf)) {
-    throw "Fuente incompleta: falta $name. No se creó ni modificó la instalación."
+    throw "Fuente incompleta: falta $name. No se creo ni modifico la instalacion."
   }
 }
 foreach ($name in @($manifest.required_files)) {
@@ -27,8 +27,8 @@ foreach ($name in @($manifest.required_files)) {
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 $npm = Get-Command npm -ErrorAction SilentlyContinue
-if (-not $node) { throw 'No se encontró Node.js LTS.' }
-if (-not $npm) { throw 'No se encontró npm.' }
+if (-not $node) { throw 'No se encontro Node.js LTS.' }
+if (-not $npm) { throw 'No se encontro npm.' }
 
 $rscriptPath = $null
 $command = Get-Command Rscript -ErrorAction SilentlyContinue
@@ -49,7 +49,7 @@ if ($command) {
   if (-not $selected) { $selected = $candidates | Select-Object -First 1 }
   if ($selected) { $rscriptPath = $selected.FullName }
 }
-if (-not $rscriptPath) { throw 'No se encontró Rscript.exe.' }
+if (-not $rscriptPath) { throw 'No se encontro Rscript.exe.' }
 
 $chatgptOptions = @(
   (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
@@ -65,13 +65,13 @@ if (-not $chatgptRoot) {
 $targetRoot = [IO.Path]::GetFullPath((Join-Path $chatgptRoot 'MCP\mcp-r-local')).TrimEnd('\')
 $chatgptFull = [IO.Path]::GetFullPath($chatgptRoot).TrimEnd('\')
 if ($sourceRoot.StartsWith($chatgptFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
-  throw 'La fuente está dentro de ChatGPT. Usa C:\Downloads\mcp-r-source.'
+  throw 'La fuente esta dentro de ChatGPT. Usa C:\Downloads\mcp-r-source.'
 }
 if ([StringComparer]::OrdinalIgnoreCase.Equals($sourceRoot, $targetRoot)) {
-  throw 'Ejecuta Instalar.ps1 desde una fuente temporal, no desde la instalación final.'
+  throw 'Ejecuta Instalar.ps1 desde una fuente temporal, no desde la instalacion final.'
 }
 
-Write-Host 'MCP R Local 0.7.0 - instalación aislada y endurecida' -ForegroundColor Cyan
+Write-Host 'MCP R Local 0.7.0 - instalacion aislada y endurecida' -ForegroundColor Cyan
 Write-Host "Fuente verificada: $sourceRoot" -ForegroundColor Green
 Write-Host "Destino final: $targetRoot" -ForegroundColor DarkGray
 Write-Host "Rscript: $rscriptPath" -ForegroundColor Green
@@ -93,7 +93,7 @@ function Update-CodexConfig([string]$SnippetPath) {
   }
   $headerCount = [regex]::Matches($existing, "(?m)^\[mcp_servers\.r\]\s*$").Count
   if ($headerCount -gt 1) {
-    throw 'config.toml contiene más de un bloque [mcp_servers.r]. Se detuvo sin modificarlo.'
+    throw 'config.toml contiene mas de un bloque [mcp_servers.r]. Se detuvo sin modificarlo.'
   }
 
   $pattern = "(?ms)^\[mcp_servers\.r\]\s*\r?\n.*?(?=^\s*\[[^\]]+\]\s*$|\z)"
@@ -127,7 +127,7 @@ function Update-CodexConfig([string]$SnippetPath) {
     }
   }
 
-  Write-Host "Configuración de Codex actualizada automáticamente: $codexConfig" -ForegroundColor Green
+  Write-Host "Configuracion de Codex actualizada automaticamente: $codexConfig" -ForegroundColor Green
   if ($backupPath) {
     Write-Host "Respaldo de config.toml: $backupPath" -ForegroundColor Yellow
   }
@@ -151,7 +151,7 @@ try {
 
   foreach ($name in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $stageRoot $name) -PathType Leaf)) {
-      throw "Copia aislada incompleta: falta $name. El destino final aún no se modificó."
+      throw "Copia aislada incompleta: falta $name. El destino final aun no se modifico."
     }
   }
 
@@ -165,11 +165,11 @@ try {
   Push-Location $stageRoot
   try {
     & npm ci --ignore-scripts --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=10000
-    if ($LASTEXITCODE -ne 0) { throw "npm ci terminó con código $LASTEXITCODE." }
+    if ($LASTEXITCODE -ne 0) { throw "npm ci termino con codigo $LASTEXITCODE." }
     & node --check (Join-Path $stageRoot 'server.js')
-    if ($LASTEXITCODE -ne 0) { throw 'node --check server.js falló.' }
+    if ($LASTEXITCODE -ne 0) { throw 'node --check server.js fallo.' }
     & npm test
-    if ($LASTEXITCODE -ne 0) { throw 'La prueba estática de npm falló.' }
+    if ($LASTEXITCODE -ne 0) { throw 'La prueba estatica de npm fallo.' }
   } finally {
     Pop-Location
   }
@@ -178,7 +178,7 @@ try {
   $env:R_LIBS_USER = $stageLibraryDir
   try {
     Write-Host 'Instalando/verificando paquetes R del puente en la carpeta aislada...' -ForegroundColor Yellow
-    $expr = "pkgs <- commandArgs(trailingOnly=TRUE); dir.create(Sys.getenv('R_LIBS_USER'), recursive=TRUE, showWarnings=FALSE); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) install.packages(missing, lib=Sys.getenv('R_LIBS_USER'), repos='https://cloud.r-project.org', dependencies=TRUE); bad <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(bad)) quit(status=3)"
+    $expr = "pkgs <- commandArgs(trailingOnly=TRUE); dir.create(Sys.getenv('R_LIBS_USER'), recursive=TRUE, showWarnings=FALSE); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) install.packages(missing, lib=Sys.getenv('R_LIBS_USER'), repos='https://cloud.r-project.org', dependencies=c('Depends','Imports','LinkingTo')); bad <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]; if (length(bad)) quit(status=3)"
     & $rscriptPath --vanilla -e $expr jsonlite later rstudioapi
     if ($LASTEXITCODE -ne 0) { throw 'No se pudieron verificar jsonlite, later y rstudioapi.' }
   } finally {
@@ -211,14 +211,14 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stageRuntimeDir 'install-state.json') -Encoding utf8
 
   if (Test-Path -LiteralPath $targetRoot) {
-    $answer = Read-Host 'La instalación actual está lista para ser reemplazada. Escribe RESPALDAR para conservarla y continuar'
-    if ($answer -cne 'RESPALDAR') { throw 'Cancelado: la instalación existente no se modificó.' }
+    $answer = Read-Host 'La instalacion actual esta lista para ser reemplazada. Escribe RESPALDAR para conservarla y continuar'
+    if ($answer -cne 'RESPALDAR') { throw 'Cancelado: la instalacion existente no se modifico.' }
 
     $retiredRoot = "$targetRoot-backup-$([Guid]::NewGuid().ToString('N'))"
     Move-Item -LiteralPath $targetRoot -Destination $retiredRoot
     foreach ($name in $required) {
       if (-not (Test-Path -LiteralPath (Join-Path $retiredRoot $name) -PathType Leaf)) {
-        throw "El respaldo no contiene $name. Se intentará restaurar la instalación anterior."
+        throw "El respaldo no contiene $name. Se intentara restaurar la instalacion anterior."
       }
     }
     Write-Host "Respaldo conservado y verificado: $retiredRoot" -ForegroundColor Yellow
@@ -234,13 +234,13 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   $state | Add-Member -NotePropertyName codex_config_path -NotePropertyValue $codexResult.path -Force
   $state | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding utf8
 
-  Write-Host 'Instalación promovida y conectada con Codex.' -ForegroundColor Green
-  Write-Host "Configuración: $($codexResult.path)" -ForegroundColor Green
+  Write-Host 'Instalacion promovida y conectada con Codex.' -ForegroundColor Green
+  Write-Host "Configuracion: $($codexResult.path)" -ForegroundColor Green
   Write-Host 'Reinicia Codex Desktop para cargar el MCP actualizado.' -ForegroundColor Green
 } catch {
   if ($retiredRoot -and (Test-Path -LiteralPath $retiredRoot) -and -not (Test-Path -LiteralPath $targetRoot)) {
     Move-Item -LiteralPath $retiredRoot -Destination $targetRoot -Force
-    Write-Host 'La instalación anterior fue restaurada.' -ForegroundColor Yellow
+    Write-Host 'La instalacion anterior fue restaurada.' -ForegroundColor Yellow
   }
   throw
 } finally {
