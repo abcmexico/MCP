@@ -145,7 +145,7 @@ paquetes faltantes y la referencia de compatibilidad.
 Si existe una actualización, pregúntame antes de abrir instaladores.
 ~~~
 
-El MCP consulta CRAN para R, Posit para RStudio, Quarto y Node.js, Julia, Git for Windows y npm usando sus fuentes oficiales. También revisa los paquetes `jsonlite`, `later` y `rstudioapi`; `devtools` y `roxygen2` se reportan como opcionales para las operaciones de paquetes. La referencia de compatibilidad mantenida es R 4.6.1, RStudio 2026.09.0+174 y Node.js 24.14.0 en Windows 10/11. La detección y comparación no actualizan nada.
+El MCP consulta CRAN para R, Posit para RStudio, Quarto y Node.js, Julia, Git for Windows y npm usando sus fuentes oficiales. También revisa los paquetes `jsonlite`, `later` y `rstudioapi`; `devtools` y `roxygen2` se reportan como opcionales para las operaciones de paquetes. La referencia de compatibilidad mantenida es R 4.6.1, RStudio 2026.09.0+174, Quarto 1.10.19, Julia 1.12.7, Git 2.56.0, Node.js 24.14.0 y npm 11.9.0 en Windows 10/11. La detección y comparación no actualizan nada.
 
 Solo después de que el usuario confirme se puede solicitar:
 
