@@ -175,6 +175,29 @@ Si RStudio está cerrado, permite que el MCP inicie su proyecto visible.
 Un resultado funcional debe mostrar `bridge_active: true` y RStudio visible. Si ya había una ventana visible sin el puente, abre `MCP-R-Local.Rproj` desde esa ventana o reinicia RStudio.
 
 
+## Verificar versiones y actualizar
+
+En una conversación nueva de Codex solicita:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta r_environment_health_check.
+Muestra las versiones instaladas y las versiones estables oficiales de R,
+RStudio, Quarto y Julia, e indica si hay actualizaciones disponibles.
+~~~
+
+Cuando quieras actualizar, indica primero qué componente deseas actualizar. Codex debe confirmar contigo antes de llamar `r_environment_update` con `confirm=true`. Por ejemplo, para Quarto:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Quiero actualizar Quarto. Confirma la versión instalada y la estable disponible.
+Pregúntame antes de abrir el instalador oficial.
+~~~
+
+Tras tu confirmación explícita, Codex puede solicitar `r_environment_update` con `component="quarto"` y `confirm=true`. Para Julia, usa `component="julia"`. Para actualizar ambos conjuntamente, usa `component="all"`; para solo R y RStudio se conserva `component="both"`.
+
+El MCP verifica la firma de integridad SHA-256 publicada por la fuente oficial y abre los instaladores en modo interactivo. Quarto requiere cerrar RStudio si se actualizará R o RStudio; las actualizaciones de Quarto y Julia no cierran RStudio. Cuando termine el asistente, vuelve a ejecutar `r_environment_health_check` para confirmar las versiones nuevas. No se informará que una actualización terminó solo porque el instalador se haya abierto.
+
 ## Usar el CSV estandar de validacion
 
 El instalador incluye el mismo archivo `datos_validacion.csv` para todos los usuarios y lo deja en:
