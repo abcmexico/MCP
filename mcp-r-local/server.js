@@ -545,8 +545,9 @@ async function environmentStatus() {
       source: latestItem?.source || null
     }];
   }));
-  components.r.tested_reference = testedCompatibility.r;
-  components.rstudio.tested_reference = testedCompatibility.rstudio;
+  for (const [name, reference] of Object.entries(testedCompatibility)) {
+    if (components[name]) components[name].tested_reference = reference;
+  }
   components.node.lts_required = true;
   components.node.lts_reference = latest.node?.lts || null;
   return {
