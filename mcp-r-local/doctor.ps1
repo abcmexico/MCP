@@ -104,7 +104,7 @@ foreach ($packageName in @('jsonlite','later','rstudioapi')) {
 Write-Host "Diagnóstico MCP R Local: $root" -ForegroundColor Cyan
 if ($failures.Count -eq 0) {
   Write-Host 'Estado: correcto' -ForegroundColor Green
-  Write-Host 'La conexión de Codex se configura manualmente con [mcp_servers.r].' -ForegroundColor DarkGray
+  Write-Host 'La conexión de Codex fue actualizada automáticamente con [mcp_servers.r].' -ForegroundColor DarkGray
   exit 0
 }
 Write-Host 'Estado: incompleto' -ForegroundColor Yellow
