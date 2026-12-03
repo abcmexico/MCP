@@ -17,6 +17,26 @@ $npm = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $node) { $failures.Add('Node.js no esta disponible') }
 if (-not $npm) { $failures.Add('npm no esta disponible') }
 
+$toolCommands = @(
+  @{ name = 'Git'; command = 'git'; args = @('--version') },
+  @{ name = 'Quarto'; command = 'quarto'; args = @('--version') },
+  @{ name = 'Julia'; command = 'julia'; args = @('--version') }
+)
+foreach ($tool in $toolCommands) {
+  $command = Get-Command $tool.command -ErrorAction SilentlyContinue
+  if (-not $command) {
+    $failures.Add("$($tool.name) no esta disponible")
+    continue
+  }
+  & $command.Source @($tool.args) | Out-Null
+  if ($LASTEXITCODE -ne 0) { $failures.Add("$($tool.name) no responde correctamente") }
+}
+
+if ($node) {
+  $nodeLts = (& $node.Source -p "process.release.lts || ''" 2>&1 | Out-String).Trim()
+  if ([string]::IsNullOrWhiteSpace($nodeLts)) { $failures.Add('Node.js instalado no corresponde a una version LTS') }
+}
+
 if ($node) {
   $packagePath = Join-Path $root 'package.json'
   $lockPath = Join-Path $root 'package-lock.json'
@@ -76,6 +96,15 @@ if ($rscriptCommand) {
 }
 if (-not $rscriptPath) { $failures.Add('No se encontro un Rscript.exe utilizable') }
 
+$rstudioCandidates = @(
+  (Join-Path $env:ProgramFiles 'RStudio\bin\rstudio.exe'),
+  (Join-Path $env:ProgramFiles 'RStudio\rstudio.exe'),
+  (Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'RStudio\bin\rstudio.exe')
+)
+$rstudioPath = $rstudioCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (-not $rstudioPath) { $failures.Add('No se encontro rstudio.exe') }
+
+
 $codexConfig = Join-Path $env:USERPROFILE '.codex\config.toml'
 if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
   $userConfigText = Get-Content -LiteralPath $codexConfig -Raw
@@ -92,6 +121,11 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
 foreach ($packageName in @('jsonlite','later','rstudioapi')) {
   if (-not (Test-Path -LiteralPath (Join-Path $root "R-library\$packageName") -PathType Container)) {
     $failures.Add("Falta el paquete R privado: $packageName")
+  }
+}
+foreach ($packageName in @('devtools','roxygen2')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $root "R-library\$packageName") -PathType Container)) {
+    Write-Host "Paquete R opcional no instalado: $packageName" -ForegroundColor DarkYellow
   }
 }
 
