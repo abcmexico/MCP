@@ -14,7 +14,7 @@ Esta rama de prueba aplica estos controles:
 10. El puente Node-RStudio usa un token efímero por proceso; las solicitudes sin token se rechazan.
 11. El puente de RStudio solo envía código mediante rstudioapi::sendToConsole con execute=TRUE y echo=TRUE.
 12. El código R está limitado a 64 KiB y las entradas a 20 archivos de 100 MiB cada uno.
-13. Se bloquean operaciones destructivas, instalación de paquetes, ejecución de procesos y carga dinámica en el código enviado.
+13. Se bloquean operaciones destructivas, instalación de paquetes, ejecución de procesos y carga dinámica en el código enviado; las escrituras solo pueden usar mcp_output_file() con un nombre seguro dentro de salidas.
 14. No se cierran sesiones visibles automáticamente y las sesiones ocultas requieren confirmación.
 15. El bloque [mcp_servers.r] debe copiarse manualmente; el instalador nunca modifica .codex\config.toml.
 
