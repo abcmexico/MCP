@@ -193,7 +193,7 @@ try {
   $rscriptToml = $rscriptPath.Replace('\','/')
   $configPath = Join-Path $stageRoot 'codex-mcp-r.toml'
   @"
-# Copia esta sección a %USERPROFILE%\.codex\config.toml.
+# El instalador integra este bloque en %USERPROFILE%\.codex\config.toml.
 [mcp_servers.r]
 command = "node"
 args = ["$serverToml"]
