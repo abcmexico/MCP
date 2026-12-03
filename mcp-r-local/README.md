@@ -177,14 +177,21 @@ Un resultado funcional debe mostrar `bridge_active: true` y RStudio visible. Si 
 
 ## Verificar versiones y actualizar
 
-En una conversación nueva de Codex solicita:
+En una conversación nueva de Codex, comprueba primero qué servidor está conectado y qué herramientas publicó:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Ejecuta r_environment_health_check.
-Muestra las versiones instaladas y las versiones estables oficiales de R,
-RStudio, Quarto y Julia, e indica si hay actualizaciones disponibles.
+Ejecuta mcp_r_local_capabilities.
+Confirma que la respuesta indique server_name="r", package_name="mcp-r-local"
+y que tools incluya r_environment_health_check.
+Solo si aparece esa herramienta, ejecútala y muestra las versiones instaladas
+y las versiones estables oficiales de R, RStudio, Quarto y Julia, indicando
+si hay actualizaciones disponibles.
 ~~~
+
+La respuesta de capacidades debe incluir también `mcp_r_local_update_from_github` y `mcp_r_local_update_status`. Si falta una herramienta, Codex debe decir cuál no está publicada por el servidor activo y no afirmar que comprobó versiones ni que no hay sesiones R. La ausencia de una herramienta no demuestra que RStudio esté cerrado o que no existan sesiones.
+
+Si falta alguna herramienta, valida la copia instalada desde PowerShell ejecutando de nuevo `Set-Location` a la carpeta final y `.\doctor.ps1` como en el paso 7. El diagnóstico debe confirmar que `config.toml` apunta al `server.js` dentro de esa misma carpeta y que el contrato estático incluye las herramientas. Si indica otra ruta, hay varias copias configuradas: conserva la ruta que muestre el diagnóstico y corrige la configuración antes de volver a consultar el MCP. Si el diagnóstico pasa pero Codex sigue sin listar la herramienta, el código local y la definición de herramientas cargada por Codex no coinciden; comparte el nombre de la herramienta ausente y la ruta comprobada para diagnosticar la conexión MCP. No uses otro servidor R para sustituirla.
 
 Cuando quieras actualizar, indica primero qué componente deseas actualizar. Codex debe confirmar contigo antes de llamar `r_environment_update` con `confirm=true`. Por ejemplo, para Quarto:
 

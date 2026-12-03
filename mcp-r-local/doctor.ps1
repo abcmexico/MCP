@@ -57,6 +57,35 @@ if ($node) {
   if ($LASTEXITCODE -ne 0) { $failures.Add('node --check server.js fallo') }
 }
 
+if ($node -and (Test-Path -LiteralPath (Join-Path $root 'tests\static-check.mjs') -PathType Leaf)) {
+  & $node.Source (Join-Path $root 'tests\static-check.mjs')
+  if ($LASTEXITCODE -ne 0) { $failures.Add('La prueba estatica del contrato de herramientas MCP fallo') }
+} else {
+  $failures.Add('Falta tests\static-check.mjs; no se pudo validar el contrato de herramientas MCP')
+}
+
+function Test-McpServerPath([string]$Text, [string]$Label) {
+  $section = [regex]::Match($Text, '(?ms)^\s*\[mcp_servers\.r\]\s*(?:#.*)?\r?\n(?<body>.*?)(?=^\s*\[+[^\r\n]*\]+\s*(?:#.*)?$|\z)')
+  if (-not $section.Success) {
+    $failures.Add("${Label}: no se pudo leer el bloque [mcp_servers.r]")
+    return
+  }
+  $argsLine = [regex]::Match($section.Groups['body'].Value, '(?m)^\s*args\s*=\s*\[\s*"([^"]+)"')
+  if (-not $argsLine.Success) {
+    $failures.Add("${Label}: no se encontro la ruta de server.js en args")
+    return
+  }
+  try {
+    $configuredServer = [IO.Path]::GetFullPath($argsLine.Groups[1].Value.Replace('/','\'))
+    $expectedServer = [IO.Path]::GetFullPath((Join-Path $root 'server.js'))
+    if (-not [StringComparer]::OrdinalIgnoreCase.Equals($configuredServer, $expectedServer)) {
+      $failures.Add("$Label apunta a otra copia de server.js: $configuredServer (se esperaba $expectedServer)")
+    }
+  } catch {
+    $failures.Add("$Label contiene una ruta de server.js no valida: $($_.Exception.Message)")
+  }
+}
+
 $config = Join-Path $root 'codex-mcp-r.toml'
 $configText = ''
 if (Test-Path -LiteralPath $config -PathType Leaf) {
@@ -66,6 +95,7 @@ if (Test-Path -LiteralPath $config -PathType Leaf) {
   foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
     if (-not $configText.Contains($requiredText)) { $failures.Add("Falta en codex-mcp-r.toml: $requiredText") }
   }
+  Test-McpServerPath -Text $configText -Label 'codex-mcp-r.toml'
 }
 
 $statePath = Join-Path $root 'runtime\install-state.json'
@@ -116,6 +146,7 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
   foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
     if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
   }
+  Test-McpServerPath -Text $userConfigText -Label 'config.toml'
 } else {
   $failures.Add('No se encontro la configuracion automatica de Codex')
 }
