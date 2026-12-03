@@ -53,7 +53,7 @@ Si una línea muestra un error, detén el proceso. No ejecutes las líneas sigui
 - El instalador prepara todo en una carpeta temporal aislada.
 - El destino final solo se reemplaza después de que npm, Node y R hayan sido verificados.
 - Una instalación existente se conserva como respaldo y se restaura si la promoción falla.
-- El puente exige un token de sesión entre Node y RStudio; una solicitud local sin token se rechaza.
+- El puente exige un token y una identidad de sesión entre Node y RStudio; las solicitudes sin ambos valores se rechazan.
 - Se limitan a 20 los archivos de entrada, con máximo de 100 MiB por archivo y 64 KiB de código R.
 - El diagnóstico valida las versiones del SDK, las rutas generadas, el estado de instalación y los paquetes R privados.
 
