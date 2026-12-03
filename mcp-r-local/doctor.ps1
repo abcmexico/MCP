@@ -15,9 +15,10 @@ if (-not (Test-Path -LiteralPath (Join-Path $root 'node_modules\@modelcontextpro
   $failures.Add('Falta node_modules\@modelcontextprotocol\sdk')
 }
 $config = Join-Path $root 'codex-mcp-r.toml'
-if (Test-Path $config) {
-  $configText = Get-Content $config -Raw
-  if (($configText -split '[mcp_servers.r]').Count -ne 2) { $failures.Add('codex-mcp-r.toml no contiene exactamente un bloque [mcp_servers.r]') }
+if (Test-Path -LiteralPath $config -PathType Leaf) {
+  $configText = Get-Content -LiteralPath $config -Raw
+  $blockCount = [regex]::Matches($configText, '(?m)^\[mcp_servers\.r\]\s*$').Count
+  if ($blockCount -ne 1) { $failures.Add('codex-mcp-r.toml no contiene exactamente un bloque [mcp_servers.r]') }
 }
 $node = Get-Command node -ErrorAction SilentlyContinue
 $npm = Get-Command npm -ErrorAction SilentlyContinue
