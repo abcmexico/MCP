@@ -68,10 +68,18 @@ foreach ($name in $required) {
 Set-Location -LiteralPath $source
 Write-Host "Fuente verificada: $source" -ForegroundColor Green
 
+$chatgptOptions = @(
+  (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'OneDrive\Documents\ChatGPT'),
+  (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
+)
+$chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+$finalTarget = if ($chatgptRoot) { Join-Path $chatgptRoot 'MCP\mcp-r-local' } else { $null }
+
 $installOk = $false
 try {
   & .\Instalar.ps1
-  if (-not (Test-Path -LiteralPath (Join-Path $source 'runtime\install-state.json') -PathType Leaf)) {
+  if (-not $finalTarget -or -not (Test-Path -LiteralPath (Join-Path $finalTarget 'runtime\install-state.json') -PathType Leaf)) {
     throw 'El instalador no confirmo una instalacion final correcta.'
   }
   $installOk = $true
