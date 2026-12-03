@@ -12,21 +12,19 @@ foreach ($name in $required) {
   }
 }
 
-$package = $null
-$lock = $null
-try {
-  $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
-  $lock = Get-Content -LiteralPath (Join-Path $root 'package-lock.json') -Raw | ConvertFrom-Json
-  $packageSdk = [string]$package.dependencies.'@modelcontextprotocol/sdk'
-  $lockRootProperty = $lock.packages.PSObject.Properties | Where-Object { [string]::IsNullOrEmpty($_.Name) } | Select-Object -First 1
-  $lockRootSdk = if ($lockRootProperty) { [string]$lockRootProperty.Value.dependencies.'@modelcontextprotocol/sdk' } else { '' }
-  $resolvedSdkProperty = $lock.packages.PSObject.Properties | Where-Object Name -eq 'node_modules/@modelcontextprotocol/sdk' | Select-Object -First 1
-  $resolvedSdk = if ($resolvedSdkProperty) { [string]$resolvedSdkProperty.Value.version } else { '' }
-  if ($packageSdk -ne $lockRootSdk -or $packageSdk -ne $resolvedSdk) {
-    $failures.Add("La version del SDK no coincide entre package.json y package-lock.json ($packageSdk / $lockRootSdk / $resolvedSdk)")
+$node = Get-Command node -ErrorAction SilentlyContinue
+$npm = Get-Command npm -ErrorAction SilentlyContinue
+if (-not $node) { $failures.Add('Node.js no esta disponible') }
+if (-not $npm) { $failures.Add('npm no esta disponible') }
+
+if ($node) {
+  $packagePath = Join-Path $root 'package.json'
+  $lockPath = Join-Path $root 'package-lock.json'
+  $nodeCheck = 'const fs=require("fs"); const [p,l]=process.argv.slice(1); const pkg=JSON.parse(fs.readFileSync(p,"utf8")); const lock=JSON.parse(fs.readFileSync(l,"utf8")); const a=pkg.dependencies["@modelcontextprotocol/sdk"]; const b=lock.packages[""].dependencies["@modelcontextprotocol/sdk"]; const c=lock.packages["node_modules/@modelcontextprotocol/sdk"].version; if (a!==b || a!==c) { console.error(a+" / "+b+" / "+c); process.exit(2); }'
+  & $node.Source -e $nodeCheck $packagePath $lockPath
+  if ($LASTEXITCODE -ne 0) {
+    $failures.Add('La version del SDK no coincide entre package.json y package-lock.json')
   }
-} catch {
-  $failures.Add("No se pudieron leer package.json y package-lock.json: $($_.Exception.Message)")
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $root 'node_modules\@modelcontextprotocol\sdk') -PathType Container)) {
