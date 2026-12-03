@@ -12,6 +12,7 @@
     "MCP-R-Local.Rproj",
     "validar-inspector.ps1",
     "validar-lock.mjs",
+    "tests/static-check.mjs",
     "fixtures/datos_validacion.csv",
     "DISCLAIMER.md",
     "LICENSE",
