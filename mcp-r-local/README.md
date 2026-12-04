@@ -53,6 +53,9 @@ $required = @(
   'package.json',
   'package-lock.json',
   'server.js',
+  'environment-version-utils.js',
+  'tests\static-check.mjs',
+  'tests\environment-version-utils.test.mjs',
   'Instalar.ps1',
   'doctor.ps1',
   'rstudio_bridge.R',
@@ -150,7 +153,19 @@ Al terminar, PowerShell muestra la versión instalada y un bloque para pegar en 
 
 Pega ese bloque en Codex. El agente comprobará la versión que tiene cargada y la versión instalada. Si difieren, te dirá ambas y preguntará si autorizas cerrar la instancia anterior e iniciar la nueva. Solo después de tu sí debe reiniciar **r** desde **Configuración > Servidores MCP > Restart**. Esa acción de Codex termina el proceso viejo e inicia la revisión instalada. No uses Stop-Process ni cierres toda la aplicación.
 
-Después, vuelve a ejecutar `mcp_r_local_capabilities` y confirma que `package_version` coincide con la versión que mostró PowerShell. Si no coincide, no declares activa la instalación.
+Después, vuelve a ejecutar `mcp_r_local_capabilities` y confirma que `package_version` coincide con la versión que mostró PowerShell y que `activation_required` sea `false`. Si el servidor todavía informa una versión anterior, no ejecutes el diagnóstico de versiones ni análisis. Pide autorización para reiniciar **solo el servidor MCP r** desde **Codex > Configuración > Servidores MCP > Restart**; no cierres Codex ni RStudio. Si el servidor anterior no informa la versión instalada, compárala con la versión exacta que imprimió PowerShell. Continúa solo después de comprobar que la versión cargada coincide con la instalada.
+
+### Si hay varias versiones instaladas
+
+El chequeo mostrará todas las versiones y sus rutas para R, RStudio, Quarto y Julia. También indicará cuál versión es la más reciente y cuál está activa o seleccionada cuando pueda detectarlo.
+
+Si aparecen versiones anteriores, el agente debe mostrar la lista y preguntarte qué quieres hacer. La recomendación es conservar solo la más reciente después de comprobar que tus proyectos funcionan con ella. No debe borrar carpetas ni desinstalar versiones sin tu confirmación. Si eliges retirar una versión anterior, usa **Configuración de Windows > Aplicaciones > Aplicaciones instaladas** y el nombre exacto que aparece en la lista; después vuelve a ejecutar el chequeo. Si una versión anterior todavía está activa en PATH o en Quarto, primero cambia esa selección y vuelve a comprobarla.
+
+### Prueba de activación y versiones múltiples
+
+Después de una instalación o actualización, pega en Codex el bloque de activación que imprimió PowerShell. El agente debe ejecutar primero `mcp_r_local_capabilities`. Si la versión cargada no coincide con la instalada, debe detener los demás chequeos, decirte ambas versiones y preguntar si autorizas reiniciar solo el servidor `r`. Tras tu sí, reiniciará `r` desde la configuración de servidores MCP y comprobará que `package_version` coincida y `activation_required` sea `false`. No es necesario cerrar la aplicación Codex ni RStudio para recargar el servidor MCP.
+
+Después, `r_environment_health_check` debe listar todas las versiones detectadas de los cuatro componentes. Por ejemplo, si R 4.6.1 sigue en PATH y R 4.6.2 está instalada en `C:\Program Files\R\R-4.6.2`, debe mostrar ambas, marcar 4.6.2 como la más reciente y 4.6.1 como activa. Si también encuentra versiones anteriores de RStudio, Quarto o Julia, debe listarlas y preguntarte si quieres conservarlas o retirarlas antes de cualquier desinstalación.
 
 ## 7. Verificacion
 

@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
+$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
@@ -368,9 +368,12 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   Write-Host 'El instalador no termina procesos MCP. Usa este bloque en Codex para comprobar y activar la version instalada:' -ForegroundColor Yellow
   $activationPrompt = @"
 Usa exclusivamente el servidor MCP llamado r.
-La version instalada es $($manifest.version). Ejecuta mcp_r_local_capabilities.
-Si package_version no coincide con $($manifest.version) o activation_required es true, informa la version activa y la instalada y preguntame si autorizo que Codex termine la instancia anterior del MCP r e inicie la nueva.
-No reinicies antes de mi respuesta afirmativa. Despues, reinicia solo r desde Codex > Configuracion > Servidores MCP > Restart; no uses PowerShell/Stop-Process ni cierres toda la aplicacion. Comprueba package_version otra vez.
+La version instalada en disco es $($manifest.version). Ejecuta primero mcp_r_local_capabilities.
+Compara package_version con $($manifest.version) y revisa activation_required.
+Si la version cargada es anterior, no coincide, activation_required es true o la comparacion no se puede verificar, no ejecutes r_environment_health_check ni analisis. Informa ambas versiones y preguntame si autorizo reiniciar solo el servidor MCP r para cargar la nueva version.
+No cierres Codex ni RStudio. No uses Stop-Process ni PowerShell para terminar el servidor.
+Despues de mi autorizacion, reinicia unicamente r desde Codex > Configuracion > Servidores MCP > Restart. Ejecuta mcp_r_local_capabilities otra vez y continua solo cuando package_version sea $($manifest.version) y activation_required sea false.
+Solo entonces ejecuta r_environment_health_check e informa todas las versiones instaladas de R, RStudio, Quarto y Julia. Si hay varias, separa la mas reciente de la activa y preguntame si quiero conservar o retirar las anteriores; no desinstales nada sin confirmacion.
 "@
   Write-Host $activationPrompt -ForegroundColor Cyan
 } catch {

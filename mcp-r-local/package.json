@@ -1,12 +1,12 @@
 {
   "name": "mcp-r-local",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "private": true,
   "type": "module",
   "description": "MCP local para Codex Desktop, R y RStudio visible.",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/static-check.mjs"
+    "test": "node tests/environment-version-utils.test.mjs && node tests/static-check.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.20.2"
