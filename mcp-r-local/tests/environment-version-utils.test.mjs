@@ -60,6 +60,7 @@ test("solo permite retirar versiones antiguas con desinstalador oficial verifica
     uninstall_string: 'MsiExec.exe /I{11111111-1111-1111-1111-111111111111}'
   };
   assert.equal(verifyUninstallerRegistration(registered, "r", installation).verified, true);
+  assert.equal(verifyUninstallerRegistration({ ...registered, publisher: "R Core Team" }, "r", installation).verified, true);
   assert.equal(verifyUninstallerRegistration({ ...registered, publisher: "Unknown publisher" }, "r", installation).verified, false);
   assert.equal(verifyUninstallerRegistration({ ...registered, version: "4.6.2" }, "r", installation).verified, false);
 
