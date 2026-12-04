@@ -1,4 +1,5 @@
 import path from "node:path";
+import crypto from "node:crypto";
 
 function cleanExecutable(value) {
   let cleaned = String(value || "").trim();
@@ -14,6 +15,121 @@ function pathApi(platform) {
 function pathKey(value, platform) {
   const p = pathApi(platform);
   return p.resolve(cleanExecutable(value)).replace(/[\\/]+$/, "").toLowerCase();
+}
+
+function isPathInside(candidate, root) {
+  if (!candidate || !root) return false;
+  const relative = path.win32.relative(path.win32.resolve(root), path.win32.resolve(candidate));
+  return relative === "" || (!relative.startsWith("..") && !path.win32.isAbsolute(relative));
+}
+
+function normalizedVersion(value) {
+  const match = String(value || "").match(/\d+(?:\.\d+){1,3}(?:\+\d+)?/);
+  return match ? match[0] : null;
+}
+
+function expectedPublisher(component) {
+  return {
+    r: /r foundation|r core team/i,
+    rstudio: /posit software|rstudio\s*,?\s*pbc/i,
+    quarto: /posit software|rstudio\s*,?\s*pbc/i,
+    julia: /julialang|julia computing|julia language|julia team/i
+  }[component] || null;
+}
+
+function expectedDisplayName(component) {
+  return {
+    r: /^(?:r for windows|r x64|r \(x64\)|r\s+\d)/i,
+    rstudio: /^(?:rstudio|posit desktop)/i,
+    quarto: /^quarto(?:\s|$)/i,
+    julia: /^julia(?:\s|$)/i
+  }[component] || null;
+}
+
+export function installedApplicationRoot(component, executable) {
+  if (!executable) return "";
+  let root = path.win32.dirname(executable);
+  if (["bin", "x64", "i386"].includes(path.win32.basename(root).toLowerCase())) {
+    while (["bin", "x64", "i386"].includes(path.win32.basename(root).toLowerCase())) {
+      root = path.win32.dirname(root);
+    }
+  }
+  if (component === "rstudio" || component === "quarto" || component === "julia") {
+    const executableDir = path.win32.dirname(executable);
+    if (["bin", "x64", "i386"].includes(path.win32.basename(executableDir).toLowerCase())) return path.win32.dirname(executableDir);
+  }
+  return root;
+}
+
+export function managedRuntimeEnvironment(baseEnv, { rscript, juliaExecutable, quartoExecutable } = {}, platform = "win32") {
+  const p = pathApi(platform);
+  const rscriptDir = rscript ? p.dirname(rscript) : "";
+  const rHome = rscriptDir
+    ? ["x64", "i386"].includes(p.basename(rscriptDir).toLowerCase())
+      ? p.dirname(p.dirname(rscriptDir))
+      : p.basename(rscriptDir).toLowerCase() === "bin"
+        ? p.dirname(rscriptDir)
+        : rscriptDir
+    : "";
+  const prepend = [quartoExecutable && p.dirname(quartoExecutable), juliaExecutable && p.dirname(juliaExecutable), rscriptDir]
+    .filter(Boolean);
+  const seen = new Set();
+  const pathParts = [...prepend, ...String(baseEnv?.PATH || "").split(p.delimiter)]
+    .filter(value => {
+      if (!value) return false;
+      const key = p.resolve(value).toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  return {
+    ...(baseEnv || {}),
+    PATH: pathParts.join(p.delimiter),
+    ...(rHome ? { RSTUDIO_WHICH_R: rHome, QUARTO_R: rscriptDir } : {}),
+    ...(juliaExecutable ? { QUARTO_JULIA: juliaExecutable } : {})
+  };
+}
+
+export function cleanupInstallationId(component, installation, platform = "win32") {
+  const identity = [component, installation?.version || "", installation?.executable || ""]
+    .join("|").toLowerCase();
+  return crypto.createHash("sha256").update(platform + "|" + identity).digest("hex").slice(0, 20);
+}
+
+export function verifyUninstallerRegistration(entry, component, installation, platform = "win32") {
+  const block = reason => ({ verified: false, method: null, reason });
+  if (platform !== "win32") return block("La desinstalación automática solo está disponible en Windows.");
+  if (!entry || !installation) return block("No se encontró el registro del producto y versión exactos.");
+  const displayName = String(entry.display_name || "").trim();
+  const publisher = String(entry.publisher || "").trim();
+  const expectedName = expectedDisplayName(component);
+  const trustedPublisher = expectedPublisher(component);
+  if (!expectedName || !expectedName.test(displayName)) return block("El nombre del producto del registro no coincide con el componente.");
+  if (!trustedPublisher || !trustedPublisher.test(publisher)) return block("El editor registrado no coincide con el editor oficial esperado.");
+  if (normalizedVersion(entry.version) !== normalizedVersion(installation.version)) return block("La versión registrada no coincide exactamente con la versión instalada.");
+  if (!/^HKEY_(?:LOCAL_MACHINE|CURRENT_USER)\\.+\\Uninstall\\/i.test(String(entry.registry_key || ""))) {
+    return block("No se pudo verificar la ubicación oficial de desinstalación en el registro de Windows.");
+  }
+
+  const productCode = String(entry.product_code || "").match(/^\{[0-9a-f-]{36}\}$/i)?.[0];
+  const uninstallString = String(entry.uninstall_string || "");
+  if (entry.windows_installer === true) {
+    if (!productCode || !/msiexec(?:\.exe)?/i.test(uninstallString) || !new RegExp(productCode.replace(/[{}]/g, "\\$&"), "i").test(uninstallString)) {
+      return block("El producto MSI no tiene un código y comando de desinstalación verificables.");
+    }
+    return { verified: true, method: "windows_installer", product_code: productCode, reason: null };
+  }
+
+  const uninstallerPath = String(entry.uninstaller_path || "");
+  const installLocation = String(entry.install_location || "");
+  const installationPath = String(installation.executable || "");
+  const installRoot = installedApplicationRoot(component, installationPath);
+  const contained = isPathInside(uninstallerPath, installLocation) ||
+    isPathInside(uninstallerPath, installRoot);
+  if (!uninstallerPath || !contained) return block("El desinstalador no está dentro de la carpeta registrada para esa instalación.");
+  if (String(entry.signature_status || "").toLowerCase() !== "valid") return block("La firma digital del desinstalador no es válida o no se pudo comprobar.");
+  if (!trustedPublisher.test(String(entry.signer || ""))) return block("La firma digital no corresponde al editor oficial esperado.");
+  return { verified: true, method: "signed_official_exe", uninstaller_path: uninstallerPath, reason: null };
 }
 
 export function compareVersions(left, right) {

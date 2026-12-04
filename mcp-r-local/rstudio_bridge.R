@@ -7,11 +7,21 @@ dir.create(mcp_bridge_request_dir, recursive = TRUE, showWarnings = FALSE)
 
 mcp_bridge_state <- function(status = "starting", details = list()) {
   if (!requireNamespace("jsonlite", quietly = TRUE)) return(invisible(FALSE))
+  mcp_path_value <- function(value) {
+    if (!nzchar(value)) return("")
+    normalizePath(value, winslash = "\\", mustWork = FALSE)
+  }
   payload <- c(list(
     status = status,
     bridge_id = mcp_bridge_id,
     pid = Sys.getpid(),
     r_version = as.character(getRversion()),
+    r_home = mcp_path_value(R.home()),
+    rscript_executable = mcp_path_value(Sys.which("Rscript")),
+    quarto_executable = mcp_path_value(Sys.which("quarto")),
+    quarto_r = mcp_path_value(Sys.getenv("QUARTO_R")),
+    quarto_julia = mcp_path_value(Sys.getenv("QUARTO_JULIA")),
+    julia_on_path = mcp_path_value(Sys.which("julia")),
     updated_at = format(Sys.time(), tz = "UTC", usetz = TRUE)
   ), details)
   try(jsonlite::write_json(payload, mcp_bridge_state_file, auto_unbox = TRUE, pretty = TRUE), silent = TRUE)

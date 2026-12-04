@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
+$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
@@ -373,7 +373,8 @@ Compara package_version con $($manifest.version) y revisa activation_required.
 Si la version cargada es anterior, no coincide, activation_required es true o la comparacion no se puede verificar, no ejecutes r_environment_health_check ni analisis. Informa ambas versiones y preguntame si autorizo reiniciar solo el servidor MCP r para cargar la nueva version.
 No cierres Codex ni RStudio. No uses Stop-Process ni PowerShell para terminar el servidor.
 Despues de mi autorizacion, reinicia unicamente r desde Codex > Configuracion > Servidores MCP > Restart. Ejecuta mcp_r_local_capabilities otra vez y continua solo cuando package_version sea $($manifest.version) y activation_required sea false.
-Solo entonces ejecuta r_environment_health_check e informa todas las versiones instaladas de R, RStudio, Quarto y Julia. Si hay varias, separa la mas reciente de la activa y preguntame si quiero conservar o retirar las anteriores; no desinstales nada sin confirmacion.
+Solo entonces ejecuta r_environment_health_check. Muestra todas las versiones instaladas de R, RStudio, Quarto y Julia, marca la más reciente que se usará y distingue la versión activa. RStudio administrado debe iniciar con el R más reciente; Quarto debe quedar fijado al R y Julia más recientes. Si una sesión visible usa una versión anterior, no analices: pregúntame si autorizo solicitar su cierre normal y abrir una sesión administrada nueva.
+Si hay versiones anteriores, presenta una sola lista y pregúntame cuáles retirar. Recomienda dejar solo la más reciente, pero no retires nada hasta mi confirmación explícita. Después de confirmar, usa únicamente r_environment_cleanup con los cleanup_id seleccionados. El MCP debe comprobar editor, firma, versión y ruta del desinstalador oficial, abrirlos uno por uno en PowerShell visible y verificar cada retiro. Si alguna comprobación falla, detente. Nunca borres carpetas de aplicaciones.
 "@
   Write-Host $activationPrompt -ForegroundColor Cyan
 } catch {

@@ -54,6 +54,7 @@ $required = @(
   'package-lock.json',
   'server.js',
   'environment-version-utils.js',
+  'cleanup-older-versions.ps1',
   'tests\static-check.mjs',
   'tests\environment-version-utils.test.mjs',
   'Instalar.ps1',
@@ -157,15 +158,30 @@ Después, vuelve a ejecutar `mcp_r_local_capabilities` y confirma que `package_v
 
 ### Si hay varias versiones instaladas
 
-El chequeo mostrará todas las versiones y sus rutas para R, RStudio, Quarto y Julia. También indicará cuál versión es la más reciente y cuál está activa o seleccionada cuando pueda detectarlo.
+El chequeo mostrará todas las versiones y sus rutas para R, RStudio, Quarto y Julia. Para cada programa distinguirá la versión más reciente instalada de la que el sistema o una sesión abierta usa actualmente.
 
-Si aparecen versiones anteriores, el agente debe mostrar la lista y preguntarte qué quieres hacer. La recomendación es conservar solo la más reciente después de comprobar que tus proyectos funcionan con ella. No debe borrar carpetas ni desinstalar versiones sin tu confirmación. Si eliges retirar una versión anterior, usa **Configuración de Windows > Aplicaciones > Aplicaciones instaladas** y el nombre exacto que aparece en la lista; después vuelve a ejecutar el chequeo. Si una versión anterior todavía está activa en PATH o en Quarto, primero cambia esa selección y vuelve a comprobarla.
+La sesión administrada de RStudio se abre con la versión más reciente de R. Quarto recibe explícitamente la ruta del R más reciente y de la Julia más reciente. El MCP comprueba la versión que respondió desde la consola de RStudio; si una ventana abierta usa otra versión, no ejecuta el análisis. Primero pregunta si autorizas solicitar el cierre normal de esa sesión y abrir una nueva. Guarda tu trabajo antes de confirmar. Codex permanece abierto.
+
+Si existen versiones anteriores, el agente debe mostrar **una sola lista** para R, RStudio, Quarto y Julia, y preguntarte cuáles retirar. La recomendación es dejar solo la más reciente. La lista señala qué desinstaladores oficiales pudo verificar.
+
+Después de que confirmes qué versiones retirar, el MCP abre una ventana visible de PowerShell y ejecuta los desinstaladores oficiales en secuencia. Verifica el editor, la firma digital, la versión y la ruta. Comprueba cada retiro antes de seguir con el siguiente. Si un desinstalador no se puede verificar o una versión sigue instalada, se detiene y conserva las demás. **Nunca borra manualmente las carpetas de los programas.** Si Windows no ofrece un desinstalador verificable para una versión, el agente te guiará a **Configuración de Windows > Aplicaciones > Aplicaciones instaladas** y no intentará retirarla automáticamente.
 
 ### Prueba de activación y versiones múltiples
 
 Después de una instalación o actualización, pega en Codex el bloque de activación que imprimió PowerShell. El agente debe ejecutar primero `mcp_r_local_capabilities`. Si la versión cargada no coincide con la instalada, debe detener los demás chequeos, decirte ambas versiones y preguntar si autorizas reiniciar solo el servidor `r`. Tras tu sí, reiniciará `r` desde la configuración de servidores MCP y comprobará que `package_version` coincida y `activation_required` sea `false`. No es necesario cerrar la aplicación Codex ni RStudio para recargar el servidor MCP.
 
-Después, `r_environment_health_check` debe listar todas las versiones detectadas de los cuatro componentes. Por ejemplo, si R 4.6.1 sigue en PATH y R 4.6.2 está instalada en `C:\Program Files\R\R-4.6.2`, debe mostrar ambas, marcar 4.6.2 como la más reciente y 4.6.1 como activa. Si también encuentra versiones anteriores de RStudio, Quarto o Julia, debe listarlas y preguntarte si quieres conservarlas o retirarlas antes de cualquier desinstalación.
+Después, `r_environment_health_check` debe listar todas las versiones detectadas de los cuatro componentes. Por ejemplo, si R 4.6.1 sigue en PATH y R 4.6.2 está instalada en `C:\Program Files\R\R-4.6.2`, debe mostrar ambas, seleccionar 4.6.2 para la sesión administrada y decirte que PATH sigue resolviendo 4.6.1. Si también encuentra versiones anteriores de RStudio, Quarto o Julia, las incluye en la misma pregunta antes de retirar cualquiera.
+
+Para probar el retiro, pide en Codex:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Ejecuta r_environment_health_check y muéstrame todas las versiones de R, RStudio, Quarto y Julia.
+Marca la versión más reciente de cada programa como la que se usará.
+Si hay versiones anteriores, muéstralas juntas, indica cuáles tienen desinstalador oficial verificado y pregúntame cuáles quiero retirar. No retires nada todavía.
+~~~
+
+Después de revisar la lista, confirma explícitamente los programas y versiones que quieres retirar. El MCP ejecutará `r_environment_cleanup` con los identificadores elegidos y comprobará `r_environment_cleanup_status` hasta que indique `complete=true` o `failed=true`.
 
 ## 7. Verificacion
 

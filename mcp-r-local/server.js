@@ -5,7 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildRscriptCandidates, rankRDetections, buildVersionInventory, packageActivationState, compareVersions } from "./environment-version-utils.js";
+import { buildRscriptCandidates, rankRDetections, buildVersionInventory, packageActivationState, compareVersions, managedRuntimeEnvironment, cleanupInstallationId, verifyUninstallerRegistration, installedApplicationRoot } from "./environment-version-utils.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -26,6 +26,7 @@ const bridgeTokenFile = path.join(rstudioRoot, "bridge-token.txt");
 const bridgeIdFile = path.join(rstudioRoot, "bridge-id.txt");
 const profileFile = path.join(packageRoot, ".Rprofile.mcp-r-local");
 const bridgeScript = path.join(packageRoot, "rstudio_bridge.R");
+const cleanupScript = path.join(packageRoot, "cleanup-older-versions.ps1");
 const projectFile = path.join(packageRoot, "MCP-R-Local.Rproj");
 function loadPersistentValue(file, create) {
   try {
@@ -105,8 +106,29 @@ const tools = [
   },
   {
     name: "r_environment_health_check",
-    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; enumera todas las instalaciones y distingue la versión activa.",
+    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; siempre selecciona la más reciente instalada para la sesión administrada, distingue la versión activa y enumera todas las anteriores con el estado de su desinstalador. Después de mostrar la lista, pregunta al usuario cuáles retirar; nunca desinstala aquí.",
     inputSchema: { type: "object", properties: {} }
+  },
+  {
+    name: "r_environment_cleanup",
+    description: "Retira únicamente versiones anteriores elegidas por el usuario, después de confirmación explícita y usando un desinstalador oficial verificado. Nunca borra carpetas de aplicaciones.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selected_installations: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", pattern: "^[a-f0-9]{20}$" } },
+        confirm: { type: "boolean" }
+      },
+      required: ["selected_installations", "confirm"]
+    }
+  },
+  {
+    name: "r_environment_cleanup_status",
+    description: "Consulta el avance del retiro secuencial y confirma desde el registro y la ruta instalada que cada desinstalación terminó.",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
+      required: ["job_id"]
+    }
   },
   {
     name: "r_environment_update",
@@ -137,7 +159,7 @@ const tools = [
   },
   {
     name: "rstudio_start_visible_session",
-    description: "Inicia una sesión visible administrada de RStudio.",
+    description: "Inicia RStudio visible con la versión instalada más reciente de R, Quarto y Julia. Si existe una sesión abierta que usa una versión anterior o no verificable, primero informa el estado y solicita autorización; solo con confirm=true solicita el cierre normal, espera y verifica la sesión nueva.",
     inputSchema: {
       type: "object",
       properties: { confirm: { type: "boolean" } }
@@ -153,7 +175,7 @@ const tools = [
   },
   {
     name: "analizar_rstudio",
-    description: "Ejecuta código mediante rstudioapi::sendToConsole visible.",
+    description: "Ejecuta código mediante rstudioapi::sendToConsole visible, únicamente si el puente confirma que RStudio usa la versión instalada más reciente de R.",
     inputSchema: {
       type: "object",
       properties: {
@@ -603,6 +625,18 @@ async function findRInstallationCandidates(activeExecutable) {
       }
     }
     try {
+      const script = [
+        "$roots=@('HKLM:\\SOFTWARE\\R-core\\R64','HKLM:\\SOFTWARE\\R-core\\R')",
+        "$items=foreach($root in $roots){if(Test-Path -LiteralPath $root){$base=Get-ItemProperty -LiteralPath $root -ErrorAction SilentlyContinue;if($base.InstallPath){[string]$base.InstallPath};$baseKey=Get-Item -LiteralPath $root -ErrorAction SilentlyContinue;$defaultValue=$baseKey.GetValue('');if($defaultValue){[string]$defaultValue};foreach($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)){$item=Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue;if($item.InstallPath){[string]$item.InstallPath};$childKey=Get-Item -LiteralPath $key.PSPath -ErrorAction SilentlyContinue;$defaultValue=$childKey.GetValue('');if($defaultValue){[string]$defaultValue}}}}",
+        "@($items | Where-Object { $_ } | Select-Object -Unique) | ConvertTo-Json -Compress"
+      ].join("\n");
+      const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 10000 });
+      if (response.code === 0 && response.stdout.trim()) {
+        const parsed = JSON.parse(response.stdout.trim());
+        standardInstallDirs.push(...(Array.isArray(parsed) ? parsed : [parsed]).filter(value => typeof value === "string"));
+      }
+    } catch {}
+    try {
       const response = await executeProcess("where.exe", ["Rscript.exe"], { timeoutMs: 5000 });
       if (response.code === 0) {
         pathExecutables.push(...response.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean));
@@ -646,7 +680,7 @@ async function detectRVersion() {
   const { selected, active, available_installations, active_is_highest_installed } = ranked;
   return {
     installed: detections.length > 0,
-    executable: active?.executable || selected?.executable || activeExecutable,
+    executable: selected?.executable || activeExecutable,
     version: selected?.version || null,
     raw: selected?.raw || "",
     detected_via: selected?.detected_via || null,
@@ -1227,10 +1261,235 @@ async function officialVersions() {
   return latest;
 }
 
-async function environmentStatus() {
+async function findCleanupRegistrations() {
+  if (process.platform !== "win32") return { entries: [], error: "La limpieza automática solo está disponible en Windows." };
+  try {
+    const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", cleanupScript, "-Mode", "Inventory"], { timeoutMs: 45000 });
+    if (response.code !== 0) throw new Error((response.stderr || response.stdout || "Falló el inventario de desinstaladores.").trim());
+    const raw = response.stdout.trim();
+    if (!raw) return { entries: [], error: null };
+    const parsed = JSON.parse(raw);
+    return { entries: (Array.isArray(parsed) ? parsed : [parsed]).filter(item => item && typeof item === "object"), error: null };
+  } catch (error) {
+    return { entries: [], error: String(error.message || error) };
+  }
+}
+
+async function buildCleanupCandidates(components, bridge, registrations) {
+  const publicCandidates = [];
+  const targets = new Map();
+  for (const component of ["r", "rstudio", "quarto", "julia"]) {
+    const item = components[component];
+    for (const old of item.older_installations || []) {
+      const matches = registrations.entries.filter(entry =>
+        entry.component === component && parseVersion(entry.version) === old.version
+      );
+      const verified = (old.executable ? matches : []).map(entry => ({
+        entry,
+        check: verifyUninstallerRegistration(entry, component, old, process.platform)
+      })).filter(candidate => candidate.check.verified);
+      const cleanupId = cleanupInstallationId(component, old, process.platform);
+      const activeInCommand = item.active_version === old.version && item.active_is_highest_installed !== true;
+      const activeInRStudio = bridge.active && (
+        (component === "r" && bridge.r_version === old.version) ||
+        (component === "quarto" && bridge.quarto_executable && sameRExecutable(bridge.quarto_executable, old.executable)) ||
+        (component === "julia" && [bridge.quarto_julia, bridge.julia_on_path].some(activePath => activePath && sameRExecutable(activePath, old.executable)))
+      );
+      const active = activeInCommand || activeInRStudio || item.active_version === old.version;
+      let reason = null;
+      if (!old.executable) reason = "No se pudo verificar la ruta ejecutable de esta versión.";
+      else if (matches.length === 0) reason = "Windows no registró un desinstalador para esta versión.";
+      else if (matches.length !== 1) reason = "Hay más de un registro para esta versión; se requiere revisión manual.";
+      else if (!verified.length) reason = verifyUninstallerRegistration(matches[0], component, old, process.platform).reason;
+      const candidate = {
+        cleanup_id: cleanupId,
+        component,
+        version: old.version,
+        executable: old.executable,
+        detected_via: old.detected_via,
+        latest_installed_version: item.installed_version,
+        active,
+        active_in_command: activeInCommand,
+        active_in_rstudio_session: activeInRStudio,
+        uninstaller_verified: matches.length === 1 && verified.length === 1,
+        uninstaller_method: verified.length === 1 ? verified[0].check.method : null,
+        unavailable_reason: reason
+      };
+      publicCandidates.push(candidate);
+      if (candidate.uninstaller_verified) {
+        const entry = verified[0].entry;
+        targets.set(cleanupId, {
+          cleanup_id: cleanupId,
+          component,
+          version: old.version,
+          latest_version: item.installed_version,
+          executable: old.executable,
+          install_root: installedApplicationRoot(component, old.executable),
+          display_name: entry.display_name,
+          publisher: entry.publisher,
+          registry_key: entry.registry_key,
+          install_location: entry.install_location,
+          windows_installer: entry.windows_installer,
+          product_code: entry.product_code,
+          uninstall_string: entry.uninstall_string
+        });
+      }
+    }
+    item.older_installations = (item.older_installations || []).map(old => {
+      const candidate = publicCandidates.find(entry => entry.component === component && entry.version === old.version && entry.executable === old.executable);
+      return { ...old, cleanup_id: candidate?.cleanup_id || null, uninstaller_verified: candidate?.uninstaller_verified || false, uninstaller_method: candidate?.uninstaller_method || null, unavailable_reason: candidate?.unavailable_reason || null };
+    });
+    item.cleanup_next_action = item.older_installations.length
+      ? "Usa siempre la versión instalada más reciente. Muestra todas las versiones anteriores en una sola lista y pregunta cuáles retirar. Solo después de una confirmación explícita, llama r_environment_cleanup con sus cleanup_id. Si un desinstalador no está verificado, detente y guía al usuario a Aplicaciones de Windows."
+      : null;
+  }
+  return { candidates: publicCandidates, targets };
+}
+
+function cleanupJobFile(jobId) {
+  return path.join(runtimeRoot, "environment-cleanup-" + jobId + ".json");
+}
+
+function cleanupProcessFile(jobId) {
+  return path.join(runtimeRoot, "environment-cleanup-" + jobId + ".process.json");
+}
+
+async function windowsProcessIdentity(pid) {
+  const safePid = Number(pid);
+  if (process.platform !== "win32" || !Number.isSafeInteger(safePid) || safePid <= 0) return null;
+  const command = "$p=Get-Process -Id " + safePid + " -ErrorAction SilentlyContinue; if($p){[Console]::Out.WriteLine($p.ProcessName+'|'+$p.StartTime.ToUniversalTime().Ticks)}";
+  try {
+    const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], { timeoutMs: 10000 });
+    if (response.code !== 0) return null;
+    const [processName, startedTicks] = response.stdout.trim().split("|");
+    if (!processName || !/^\d+$/.test(startedTicks || "")) return null;
+    return { process_name: processName.toLowerCase(), started_ticks: startedTicks };
+  } catch {
+    return null;
+  }
+}
+
+async function startEnvironmentCleanup(args = {}) {
+  if (args.confirm !== true) {
+    const preview = await environmentStatus();
+    return {
+      ok: false,
+      stage: "confirmation_required",
+      requires_confirmation: true,
+      selected: preview.cleanup_candidates,
+      message: "No se inició ninguna desinstalación. Muestra los candidatos y solicita una confirmación explícita que indique qué cleanup_id retirar."
+    };
+  }
+  const ids = args.selected_installations;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.some(id => typeof id !== "string") || new Set(ids).size !== ids.length) {
+    return { ok: false, stage: "invalid_selection", message: "selected_installations debe contener los cleanup_id elegidos, sin repeticiones." };
+  }
+  const status = await environmentStatus({ includeCleanupTargets: true });
+  if (status.cleanup_inventory_error) return { ok: false, stage: "uninstaller_inventory_failed", message: "No se pudo verificar el registro de desinstaladores; no se modificó nada.", error: status.cleanup_inventory_error };
+  const built = { candidates: status.cleanup_candidates, targets: new Map(Object.entries(status.cleanup_targets || {})) };
+  const unknown = ids.filter(id => !built.targets.has(id));
+  if (unknown.length) return {
+    ok: false,
+    stage: "selection_not_verified",
+    message: "Una o más versiones elegidas ya no son versiones antiguas con un desinstalador oficial verificable. No se inició nada.",
+    unavailable: built.candidates.filter(item => unknown.includes(item.cleanup_id))
+  };
+  const selected = ids.map(id => built.targets.get(id));
+  const activeRStudio = status.rstudio.process_state.any_running;
+  const requiresRStudioRestart = selected.some(target =>
+    (target.component === "r" && status.rstudio_session?.r_version === target.version) ||
+    (target.component === "rstudio" && status.components.rstudio.active_version === target.version) ||
+    (target.component === "quarto" && status.rstudio_session?.quarto_executable && sameRExecutable(status.rstudio_session.quarto_executable, target.executable)) ||
+    (target.component === "julia" && [status.rstudio_session?.quarto_julia, status.rstudio_session?.julia_on_path].some(activePath => activePath && sameRExecutable(activePath, target.executable)))
+  );
+  const ambiguousRStudioUse = activeRStudio && !status.rstudio_session?.active && selected.length > 0;
+  if (requiresRStudioRestart || ambiguousRStudioUse) {
+    return {
+      ok: false,
+      stage: "active_session_requires_confirmation",
+      requires_confirmation: true,
+      message: "Una versión elegida está activa en RStudio. No se puede desinstalar mientras la sesión la usa. Pide permiso para cerrar la ventana visible y abrir una sesión administrada con las versiones más recientes; después vuelve a confirmar el retiro.",
+      rstudio: status.rstudio,
+      rstudio_session: status.rstudio_session
+    };
+  }
+
+  const jobId = crypto.randomUUID();
+  const planPath = path.join(runtimeRoot, "environment-cleanup-" + jobId + ".plan.json");
+  const statePath = cleanupJobFile(jobId);
+  const startGatePath = path.join(runtimeRoot, "environment-cleanup-" + jobId + ".start");
+  await fs.mkdir(runtimeRoot, { recursive: true });
+  await fs.writeFile(planPath, JSON.stringify({ job_id: jobId, targets: selected }, null, 2), { encoding: "utf8", flag: "wx" });
+  const child = spawn("powershell.exe", [
+    "-NoLogo", "-NoExit", "-ExecutionPolicy", "Bypass", "-File", cleanupScript,
+    "-Mode", "Execute", "-InstallRoot", packageRoot, "-PlanPath", planPath,
+    "-JobPath", statePath, "-JobId", jobId, "-StartGatePath", startGatePath, "-Confirmed"
+  ], { detached: true, windowsHide: false, stdio: "ignore" });
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  const pid = child.pid;
+  const identity = await windowsProcessIdentity(pid);
+  if (!identity || identity.process_name !== "powershell") {
+    child.unref();
+    return { ok: false, stage: "launcher_unverified", message: "Se intentó abrir PowerShell, pero no se pudo verificar su proceso. No declares el retiro como iniciado ni completo." };
+  }
+  await fs.writeFile(cleanupProcessFile(jobId), JSON.stringify({ pid, ...identity }, null, 2), { encoding: "utf8", flag: "wx" });
+  await fs.writeFile(startGatePath, jobId, { encoding: "utf8", flag: "wx" });
+  child.unref();
+  return {
+    ok: true,
+    stage: "started",
+    job_id: jobId,
+    process_id: pid,
+    selected: selected.map(({ component, version, display_name }) => ({ component, version, display_name })),
+    message: "Se abrió PowerShell visible. Ejecutará los desinstaladores oficiales en secuencia, verificará cada retiro y se detendrá si una comprobación falla. Consulta r_environment_cleanup_status hasta complete=true o failed=true."
+  };
+}
+
+async function environmentCleanupStatus(jobId) {
+  if (!/^[a-f0-9-]{36}$/i.test(String(jobId || ""))) return { ok: false, stage: "invalid_job_id" };
+  try {
+    const state = JSON.parse(await fs.readFile(cleanupJobFile(String(jobId).toLowerCase()), "utf8"));
+    if (state.complete !== true && state.failed !== true) {
+      try {
+        const processInfo = JSON.parse(await fs.readFile(cleanupProcessFile(String(jobId).toLowerCase()), "utf8"));
+        const current = await windowsProcessIdentity(processInfo.pid);
+        if (!current || current.process_name !== processInfo.process_name || current.started_ticks !== processInfo.started_ticks) {
+          state.stage = "failed";
+          state.failed = true;
+          state.error = "La ventana PowerShell terminó antes de registrar un resultado complete o failed.";
+          state.updated_at = new Date().toISOString();
+          await fs.writeFile(cleanupJobFile(String(jobId).toLowerCase()), JSON.stringify(state, null, 2), "utf8");
+        }
+      } catch {}
+    }
+    return { ok: true, ...state, complete: state.complete === true, failed: state.failed === true, log_path: cleanupJobFile(String(jobId).toLowerCase()) + ".log" };
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      try {
+        const processInfo = JSON.parse(await fs.readFile(cleanupProcessFile(String(jobId).toLowerCase()), "utf8"));
+        const current = await windowsProcessIdentity(processInfo.pid);
+        if (current && current.process_name === processInfo.process_name && current.started_ticks === processInfo.started_ticks) {
+          return { ok: true, job_id: String(jobId).toLowerCase(), stage: "starting", complete: false, failed: false, process_id: processInfo.pid, log_path: cleanupJobFile(String(jobId).toLowerCase()) + ".log" };
+        }
+        return { ok: true, job_id: String(jobId).toLowerCase(), stage: "failed", complete: false, failed: true, error: "PowerShell terminó antes de guardar el primer estado del trabajo." };
+      } catch (processError) {
+        if (processError.code === "ENOENT") return { ok: false, stage: "not_found", message: "No se encontró el trabajo de retiro en runtime." };
+        throw processError;
+      }
+    }
+    throw error;
+  }
+}
+
+async function environmentStatus(options = {}) {
   const r = await detectRVersion();
   const rstudio = await detectRStudioInstallations();
   const rstudioProcesses = await processState();
+  const bridge = await bridgeState();
+  const managedSessionActive = Boolean(rstudioProcesses.visible && bridge.active);
   const runningRStudio = (rstudioProcesses.processes || []).find(item =>
     String(item.name).toLowerCase() === "rstudio" && Number(item.main_window_handle) > 0 && item.executable
   );
@@ -1250,6 +1509,21 @@ async function environmentStatus() {
   rstudio.active_is_highest_installed = Boolean(
     rstudio.active_version && rstudio.version && compareVersions(rstudio.active_version, rstudio.version) === 0
   );
+  const rstudioSession = {
+    active: managedSessionActive,
+    bridge_status: bridge.status || null,
+    r_version: managedSessionActive ? bridge.r_version || null : null,
+    r_home: managedSessionActive ? bridge.r_home || null : null,
+    rscript_executable: managedSessionActive ? bridge.rscript_executable || null : null,
+    r_is_highest_installed: Boolean(managedSessionActive && bridge.r_version && r.version && compareVersions(bridge.r_version, r.version) === 0),
+    quarto_executable: managedSessionActive ? bridge.quarto_executable || null : null,
+    quarto_r: managedSessionActive ? bridge.quarto_r || null : null,
+    quarto_julia: managedSessionActive ? bridge.quarto_julia || null : null,
+    julia_on_path: managedSessionActive ? bridge.julia_on_path || null : null
+  };
+  r.rstudio_session_version = rstudioSession.r_version;
+  r.rstudio_session_is_highest_installed = rstudioSession.r_is_highest_installed;
+  r.rstudio_session_r_home = rstudioSession.r_home;
   const rstudioExecutable = rstudio.executable || null;
   const [quarto, julia, git, node, npm, latest] = await Promise.all([
     detectQuartoVersion(rstudioExecutable),
@@ -1301,7 +1575,7 @@ async function environmentStatus() {
       cleanup_recommended: inventory.cleanup_recommended,
       cleanup_requires_confirmation: inventory.cleanup_requires_confirmation,
       cleanup_next_action: inventory.cleanup_recommended
-        ? "Pregunta si quiere conservar o desinstalar las versiones anteriores. Recomienda dejar solo la más reciente, pero no desinstales sin confirmación específica ni antes de verificar qué versión usan sus proyectos."
+        ? "Usa la versión instalada más reciente. Presenta todas las anteriores juntas y pregunta cuáles retirar. Solo después de confirmación explícita usa r_environment_cleanup; nunca borres carpetas manualmente."
         : null,
       ...(name === "julia" ? { probe_results: item.probe_results || [] } : {}),
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
@@ -1313,6 +1587,44 @@ async function environmentStatus() {
       source: latestItem?.source || null
     }];
   }));
+  const managedEnv = managedRuntimeEnvironment(process.env, {
+    rscript: r.executable,
+    quartoExecutable: quarto.executable,
+    juliaExecutable: julia.executable
+  }, process.platform);
+  const managedRuntimeSelection = {
+    r_version: r.version,
+    rscript_executable: r.executable || null,
+    rstudio_which_r: managedEnv.RSTUDIO_WHICH_R || null,
+    rstudio_executable: rstudio.executable || null,
+    quarto_version: quarto.version || null,
+    quarto_executable: quarto.executable || null,
+    quarto_r: managedEnv.QUARTO_R || null,
+    julia_version: julia.version || null,
+    julia_executable: julia.executable || null,
+    quarto_julia: managedEnv.QUARTO_JULIA || null
+  };
+  rstudioSession.rstudio_version = managedSessionActive ? rstudio.active_version || null : null;
+  rstudioSession.rstudio_is_highest_installed = Boolean(managedSessionActive && rstudio.active_is_highest_installed);
+  rstudioSession.uses_latest_r = rstudioSession.r_is_highest_installed;
+  rstudioSession.uses_latest_quarto = Boolean(managedSessionActive && rstudioSession.quarto_executable && sameRExecutable(rstudioSession.quarto_executable, managedRuntimeSelection.quarto_executable));
+  rstudioSession.uses_latest_quarto_r = Boolean(managedSessionActive && rstudioSession.quarto_r && sameRExecutable(rstudioSession.quarto_r, managedRuntimeSelection.quarto_r));
+  rstudioSession.uses_latest_julia = Boolean(managedSessionActive && rstudioSession.quarto_julia && sameRExecutable(rstudioSession.quarto_julia, managedRuntimeSelection.quarto_julia));
+  rstudioSession.uses_latest_julia_on_path = Boolean(managedSessionActive && rstudioSession.julia_on_path && managedRuntimeSelection.julia_executable && sameRExecutable(rstudioSession.julia_on_path, managedRuntimeSelection.julia_executable));
+  rstudioSession.uses_latest_tools = Boolean(
+    rstudioSession.uses_latest_r && rstudioSession.rstudio_is_highest_installed &&
+    rstudioSession.uses_latest_quarto && rstudioSession.uses_latest_quarto_r &&
+    rstudioSession.uses_latest_julia && rstudioSession.uses_latest_julia_on_path
+  );
+  components.r.rstudio_session_is_highest_installed = rstudioSession.uses_latest_r;
+  components.rstudio.rstudio_session_is_highest_installed = rstudioSession.rstudio_is_highest_installed;
+  components.quarto.rstudio_session_is_highest_installed = rstudioSession.uses_latest_quarto;
+  components.julia.rstudio_session_is_highest_installed = rstudioSession.uses_latest_julia;
+  const managedJulia = managedSessionActive && rstudioSession.quarto_julia
+    ? await detectCommand(rstudioSession.quarto_julia)
+    : null;
+  const cleanupRegistry = await findCleanupRegistrations();
+  const cleanupInventory = await buildCleanupCandidates(components, rstudioSession, cleanupRegistry);
   for (const [name, reference] of Object.entries(testedCompatibility)) {
     if (components[name]) components[name].tested_reference = reference;
   }
@@ -1328,15 +1640,27 @@ async function environmentStatus() {
     checked_at: new Date().toISOString(),
     tested_reference: testedCompatibility,
     components,
+    rstudio_session: rstudioSession,
+    managed_runtime_selection: managedRuntimeSelection,
     quarto_julia_selection: {
-      executable: julia.active_executable || null,
-      version: julia.active_version || null,
-      source: julia.active_source || null,
-      environment_scope: "Proceso MCP; RStudio abierto puede haber heredado otro PATH o QUARTO_JULIA."
+      executable: managedSessionActive ? rstudioSession.quarto_julia || null : julia.active_executable || null,
+      version: managedSessionActive ? managedJulia?.version || null : julia.active_version || null,
+      source: managedSessionActive ? "QUARTO_JULIA en la sesión visible de RStudio" : julia.active_source || null,
+      environment_scope: managedSessionActive ? "Sesión visible RStudio administrada; ruta registrada por el puente." : "Proceso MCP actual; la próxima sesión administrada fijará QUARTO_JULIA a la instalación más reciente.",
+      path_used_by_quarto: managedSessionActive ? rstudioSession.quarto_julia || null : null,
+      path_on_rstudio_path: managedSessionActive ? rstudioSession.julia_on_path || null : null
     },
     packages,
     official_sources: latest,
     official_check_errors: latest.errors,
+    cleanup_candidates: cleanupInventory.candidates,
+    ...(options.includeCleanupTargets ? { cleanup_targets: Object.fromEntries(cleanupInventory.targets) } : {}),
+    cleanup_inventory_error: cleanupRegistry.error || null,
+    cleanup_requires_confirmation: cleanupInventory.candidates.length > 0,
+    cleanup_can_proceed_without_manual_steps: cleanupInventory.candidates.some(item => item.uninstaller_verified),
+    cleanup_next_action: cleanupInventory.candidates.length
+      ? "Muestra las versiones anteriores de R, RStudio, Quarto y Julia juntas. Recomienda conservar la más reciente; pregunta cuáles retirar. Solo después de la confirmación explícita usa r_environment_cleanup."
+      : null,
     updates_available: Object.values(components).filter(item => item.update_available === true).map(item => item),
     update_supported_components: ["r", "rstudio", "quarto", "julia"],
     requires_confirmation_for_update: Object.values(components).some(item => item.update_available === true)
@@ -1779,7 +2103,34 @@ async function codexConfig() {
 async function health() {
   const processes = await processState();
   const bridge = await bridgeState();
-  const required = ["server.js", "package.json", "rstudio_bridge.R", "codex-mcp-r.toml"];
+  const [latestR, latestRStudio] = await Promise.all([detectRVersion(), detectRStudioInstallations()]);
+  const [latestQuarto, latestJulia] = await Promise.all([
+    detectQuartoVersion(latestRStudio.executable),
+    detectJuliaVersion()
+  ]);
+  const runningRStudio = (processes.processes || []).find(item =>
+    String(item.name).toLowerCase() === "rstudio" && Number(item.main_window_handle) > 0 && item.executable
+  );
+  const activeRStudio = runningRStudio
+    ? latestRStudio.available_installations.find(item => path.resolve(item.executable || "").toLowerCase() === path.resolve(runningRStudio.executable).toLowerCase())
+    : null;
+  const activeRStudioDetection = runningRStudio && !activeRStudio ? await detectRStudioVersion(runningRStudio.executable) : null;
+  const activeRStudioVersion = activeRStudio?.version || activeRStudioDetection?.version || null;
+  const managedSessionActive = Boolean(processes.visible && bridge.active);
+  const sessionRVersion = managedSessionActive ? bridge.r_version || null : null;
+  const sessionRCurrent = Boolean(sessionRVersion && latestR.version && compareVersions(sessionRVersion, latestR.version) === 0);
+  const sessionRStudioCurrent = Boolean(activeRStudioVersion && latestRStudio.version && compareVersions(activeRStudioVersion, latestRStudio.version) === 0);
+  const expectedEnvironment = managedRuntimeEnvironment(process.env, {
+    rscript: latestR.executable,
+    quartoExecutable: latestQuarto.executable,
+    juliaExecutable: latestJulia.executable
+  }, process.platform);
+  const sessionQuartoCurrent = Boolean(managedSessionActive && bridge.quarto_executable && sameRExecutable(bridge.quarto_executable, latestQuarto.executable));
+  const sessionQuartoRCurrent = Boolean(managedSessionActive && bridge.quarto_r && sameRExecutable(bridge.quarto_r, expectedEnvironment.QUARTO_R));
+  const sessionJuliaCurrent = Boolean(managedSessionActive && bridge.quarto_julia && sameRExecutable(bridge.quarto_julia, latestJulia.executable));
+  const sessionJuliaPathCurrent = Boolean(managedSessionActive && bridge.julia_on_path && sameRExecutable(bridge.julia_on_path, latestJulia.executable));
+  const sessionUsesLatestTools = Boolean(managedSessionActive && sessionRCurrent && sessionRStudioCurrent && sessionQuartoCurrent && sessionQuartoRCurrent && sessionJuliaCurrent && sessionJuliaPathCurrent);
+  const required = ["server.js", "package.json", "environment-version-utils.js", "cleanup-older-versions.ps1", "rstudio_bridge.R", "codex-mcp-r.toml"];
   const files = Object.fromEntries(await Promise.all(required.map(async name => {
     try { await fs.access(path.join(packageRoot, name)); return [name, true]; }
     catch { return [name, false]; }
@@ -1796,14 +2147,29 @@ async function health() {
     required_files: files,
     codex: await codexConfig(),
     rstudio: {
-      executable: await findRStudio(),
+      executable: latestRStudio.executable || null,
+      active_version: activeRStudioVersion,
+      latest_installed_version: latestRStudio.version || null,
+      active_is_latest_installed: sessionRStudioCurrent,
       process_state: processes,
       bridge,
       visible: processes.visible,
-      bridge_active: Boolean(processes.visible && bridge.active)
+      bridge_active: managedSessionActive,
+      session_r_version: sessionRVersion,
+      latest_installed_r_version: latestR.version || null,
+      session_uses_latest_r: sessionRCurrent,
+      session_uses_latest_quarto: sessionQuartoCurrent,
+      session_uses_latest_quarto_r: sessionQuartoRCurrent,
+      session_uses_latest_julia: sessionJuliaCurrent,
+      session_uses_latest_julia_on_path: sessionJuliaPathCurrent,
+      session_uses_latest_tools: sessionUsesLatestTools,
+      latest_installed_quarto: latestQuarto.version || null,
+      latest_installed_julia: latestJulia.version || null
     },
-    next_action: processes.visible && bridge.active
-      ? "Usa analizar_rstudio."
+    next_action: managedSessionActive && !sessionUsesLatestTools
+      ? "La sesión visible no usa todas las versiones instaladas más recientes. No ejecutes análisis. Informa las versiones activas y pregunta si autoriza cerrar esta sesión y abrir otra administrada con R, RStudio, Quarto y Julia más recientes."
+      : managedSessionActive
+        ? "Usa analizar_rstudio; RStudio, R, Quarto y Julia usan sus versiones instaladas más recientes."
       : processes.visible
         ? "Abre MCP-R-Local.Rproj o reinicia RStudio para cargar el puente; no se cerro la sesion."
         : processes.any_running
@@ -1834,6 +2200,16 @@ async function stopHidden(processes) {
     }
   }
   return { requested_pids: pids, results, after: await processState() };
+}
+
+async function requestVisibleClose(processes) {
+  const pids = [...new Set(processes.visible_pids || [])].filter(pid => Number.isInteger(pid) && pid > 0);
+  if (!pids.length) return { requested_pids: [], after: await processState() };
+  const idList = pids.join(",");
+  const command = "$ids=@(" + idList + "); foreach($id in $ids){$p=Get-Process -Id $id -ErrorAction SilentlyContinue;if($p){[void]$p.CloseMainWindow()}}; $deadline=(Get-Date).AddSeconds(15); do {$left=@(Get-Process -Id $ids -ErrorAction SilentlyContinue); if(-not $left.Count){break}; Start-Sleep -Milliseconds 300} while((Get-Date) -lt $deadline); 'close_requested'";
+  const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], { timeoutMs: 20000 });
+  if (response.code !== 0) throw new Error("No se pudo solicitar el cierre normal de la ventana visible de RStudio.");
+  return { requested_pids: pids, after: await processState() };
 }
 
 async function stageInputs(inputFiles) {
@@ -1875,45 +2251,87 @@ function allowedCode(code) {
 
 async function startVisibleSession(confirm = false) {
   const current = await health();
-  if (current.rstudio.bridge_active) return { ok: true, stage: "ready", already_ready: true, rstudio: current.rstudio };
-  if (current.rstudio.process_state.visible) {
+  const latestR = await detectRVersion();
+  if (!latestR.version || !latestR.executable) return { ok: false, stage: "r_not_detected", message: "No se pudo identificar la instalación de R más reciente; RStudio no se abrirá con una versión indeterminada." };
+  const running = current.rstudio.process_state;
+  const sessionIsCurrent = current.rstudio.bridge_active && current.rstudio.session_uses_latest_tools;
+  if (sessionIsCurrent) return { ok: true, stage: "ready", already_ready: true, selected_r: { version: latestR.version, executable: latestR.executable }, rstudio: current.rstudio };
+  if (running.any_running && !confirm) {
     return {
       ok: false,
-      stage: "visible_session_unmanaged",
-      requires_action: "open_project_or_restart",
-      message: "Existe una ventana visible de RStudio, pero no tiene cargado el puente MCP. No se cerrara ni modificara esa sesion.",
-      rstudio: current.rstudio
+      stage: "confirmation_required",
+      requires_confirmation: true,
+      message: "Hay una sesión de RStudio abierta y no está comprobado que use todas las versiones instaladas más recientes. Guarda tu trabajo. ¿Autorizas cerrar los procesos de RStudio detectados y abrir una sesión administrada con las versiones más recientes de R, RStudio, Quarto y Julia? La ventana visible recibirá una solicitud de cierre normal; los procesos ocultos solo se terminarán después de este sí. Codex permanecerá abierto.",
+      current_r_version: current.rstudio.session_r_version || null,
+      selected_r: { version: latestR.version, executable: latestR.executable },
+      process_state: running
     };
   }
-  if (current.rstudio.process_state.any_running && !confirm) {
-    return { ok: false, stage: "confirmation_required", requires_confirmation: true, process_state: current.rstudio.process_state };
+  if (running.visible && confirm) {
+    const close = await requestVisibleClose(running);
+    if (close.after.any_running) return {
+      ok: false,
+      stage: "close_requested_waiting",
+      requires_action: "save_and_close_rstudio",
+      message: "Se solicitó el cierre normal de RStudio, sin forzarlo. Si aparece una pregunta para guardar, guarda o descarta el trabajo y termina de cerrar RStudio. Cuando todos sus procesos hayan cerrado, vuelve a pedir rstudio_start_visible_session.",
+      process_state: close.after,
+      selected_r: { version: latestR.version, executable: latestR.executable }
+    };
   }
-  if (current.rstudio.process_state.any_running && confirm) await stopHidden(current.rstudio.process_state);
+  if (running.hidden_pids?.length && confirm) {
+    const stopped = await stopHidden(running);
+    if (stopped.after.any_running) return { ok: false, stage: "stale_processes_remain", process_state: stopped.after, message: "No se abrirá otra sesión mientras queden procesos RStudio anteriores." };
+  }
   const executable = await findRStudio();
   if (!executable) return { ok: false, stage: "locate_rstudio", message: "No se encontro rstudio.exe." };
+  const [quarto, julia] = await Promise.all([
+    detectQuartoVersion(executable),
+    detectJuliaVersion()
+  ]);
+  const managedEnv = managedRuntimeEnvironment(process.env, {
+    rscript: latestR.executable,
+    quartoExecutable: quarto.executable,
+    juliaExecutable: julia.executable
+  }, process.platform);
   await fs.mkdir(requestRoot, { recursive: true });
   const child = spawn(executable, [projectFile], {
     detached: true,
     windowsHide: false,
     stdio: "ignore",
     env: {
-      ...process.env,
+      ...managedEnv,
       R_PROFILE_USER: profileFile,
       MCP_R_LOCAL_BRIDGE_DIR: rstudioRoot,
       MCP_R_LOCAL_BRIDGE_SCRIPT: bridgeScript,
       MCP_R_LOCAL_BRIDGE_TOKEN: bridgeToken,
       MCP_R_LOCAL_BRIDGE_ID: bridgeId,
-      R_LIBS_USER: rLibrary
+      R_LIBS_USER: rLibrary,
+      ...(latestR.executable ? { RSCRIPT: latestR.executable } : {})
     }
+  });
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
   });
   child.unref();
   const ready = await waitForBridge();
-  return { ok: ready.rstudio.bridge_active, stage: ready.rstudio.bridge_active ? "ready" : "timeout", rstudio: ready.rstudio };
+  const versionMatches = ready.rstudio.bridge_active && ready.rstudio.session_uses_latest_tools;
+  return {
+    ok: versionMatches,
+    stage: versionMatches ? "ready" : ready.rstudio.bridge_active ? "r_version_mismatch" : "timeout",
+    selected_r: { version: latestR.version, executable: latestR.executable },
+    actual_r: { version: ready.rstudio.session_r_version || null, r_home: ready.rstudio.bridge?.r_home || null },
+    rstudio: ready.rstudio,
+    message: versionMatches ? "RStudio quedó visible y usa las versiones instaladas más recientes de R, RStudio, Quarto y Julia." : "No se confirmó que la sesión visible use todas las versiones instaladas más recientes; no ejecutes análisis."
+  };
 }
 
 async function ensureVisibleBridge(autoStart = true) {
   const current = await health();
-  if (current.rstudio.bridge_active) return current;
+  if (current.rstudio.bridge_active && current.rstudio.session_uses_latest_tools) return current;
+  if (current.rstudio.bridge_active && !current.rstudio.session_uses_latest_tools) {
+    throw new Error("La sesión visible no usa todas las versiones instaladas más recientes de R, RStudio, Quarto y Julia. No se ejecutó el análisis. Informa qué componente está activo y pide permiso para cerrar esta sesión; después llama rstudio_start_visible_session con confirm=true.");
+  }
   if (current.rstudio.process_state.visible) {
     throw new Error("RStudio esta visible, pero la sesion no tiene el puente MCP. No se cerro; abre MCP-R-Local.Rproj o reinicia RStudio para cargarlo.");
   }
@@ -2014,7 +2432,8 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       "rstudio_health_check",
       "mcp_r_local_update_from_github",
       "mcp_r_local_update_status",
-      "r_environment_update_status"
+      "r_environment_update_status",
+      "r_environment_cleanup_status"
     ]);
     if (!activationSafeTools.has(name)) {
       const activation = await packageActivationStatus();
@@ -2067,9 +2486,18 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       const status = await rEnvironmentUpdateStatus(args.job_id);
       return result(status, Boolean(status.failed));
     }
+    if (name === "r_environment_cleanup") {
+      const cleanup = await startEnvironmentCleanup(args);
+      const nonErrorStages = ["confirmation_required", "active_session_requires_confirmation"];
+      return result(cleanup, !cleanup.ok && !nonErrorStages.includes(cleanup.stage));
+    }
+    if (name === "r_environment_cleanup_status") {
+      const status = await environmentCleanupStatus(args.job_id);
+      return result(status, Boolean(status.failed));
+    }
     if (name === "rstudio_start_visible_session") {
       const started = await startVisibleSession(args.confirm === true);
-      return result(started, !started.ok && !["confirmation_required", "visible_session_unmanaged"].includes(started.stage));
+      return result(started, !started.ok && !["confirmation_required", "visible_session_unmanaged", "close_requested_waiting"].includes(started.stage));
     }
     if (name === "rstudio_reset_stale_session") {
       const current = await health();
