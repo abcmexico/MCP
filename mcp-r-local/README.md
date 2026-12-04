@@ -380,6 +380,7 @@ El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola v
 - Si el diagnóstico indica bloques duplicados, corrige config.toml manualmente o restaura el respaldo creado por el instalador.
 - Si RStudio está visible sin puente, abre MCP-R-Local.Rproj o reinicia RStudio; el MCP no cierra esa sesión automáticamente.
 - Si falta Quarto, Julia o Git, instala el requisito y vuelve a ejecutar el diagnóstico.
+- Si acabas de actualizar Quarto o Julia, vuelve a ejecutar `r_environment_health_check`: el MCP comprueba también las carpetas estándar de instalación aunque la sesión de Codex conserve un `PATH` anterior.
 - Si faltan paquetes R, ejecuta Instalar.ps1 para reconstruir la biblioteca privada del MCP.
 - Si el Inspector falla, revisa Node.js y npx; la validación es opcional y no invalida por sí sola la instalación del MCP.
 - Conserva la ventana de PowerShell y el mensaje completo de cualquier error.

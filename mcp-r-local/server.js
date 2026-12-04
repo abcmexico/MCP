@@ -584,6 +584,120 @@ async function detectCommand(command, args = ["--version"]) {
   }
 }
 
+function uniqueExecutablePaths(candidates) {
+  const seen = new Set();
+  return candidates.filter(candidate => {
+    if (typeof candidate !== "string" || !candidate.trim()) return false;
+    const key = path.resolve(candidate).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function isExecutableFile(candidate) {
+  try {
+    return (await fs.stat(candidate)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function detectBestCommand(command, candidatePaths = []) {
+  const detections = [];
+  const fromPath = await detectCommand(command);
+  if (fromPath.installed) detections.push({ ...fromPath, detected_via: "PATH" });
+
+  for (const candidate of uniqueExecutablePaths(candidatePaths)) {
+    if (!(await isExecutableFile(candidate))) continue;
+    const detected = await detectCommand(candidate);
+    if (detected.installed) detections.push({ ...detected, detected_via: "standard_install_location" });
+  }
+
+  const withVersion = detections.filter(item => item.version);
+  withVersion.sort((left, right) => compareVersions(right.version, left.version));
+  const selected = withVersion[0] || detections[0];
+  return selected
+    ? { ...selected, executable: selected.command }
+    : fromPath;
+}
+
+function windowsProgramRoots() {
+  if (process.platform !== "win32") return [];
+  return uniqueExecutablePaths([
+    process.env.ProgramFiles || path.join(process.env.SystemDrive || "C:", "Program Files"),
+    process.env["ProgramFiles(x86)"] || path.join(process.env.SystemDrive || "C:", "Program Files (x86)")
+  ]);
+}
+
+async function juliaExecutableCandidates() {
+  if (process.platform !== "win32") return [];
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const programRoots = windowsProgramRoots();
+  const candidates = [
+    process.env.JULIA_EXE,
+    path.join(localAppData, "Programs", "Juliaup", "bin", "julia.exe"),
+    path.join(localAppData, "Microsoft", "WindowsApps", "julia.exe")
+  ];
+
+  for (const root of uniqueExecutablePaths([
+    path.join(localAppData, "Programs"),
+    ...programRoots
+  ])) {
+    let entries = [];
+    try {
+      entries = await fs.readdir(root, { withFileTypes: true });
+    } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^Julia-\d+(?:\.\d+){1,2}$/i.test(entry.name)) continue;
+      candidates.push(
+        path.join(root, entry.name, "bin", "julia.exe"),
+        path.join(root, entry.name, "julia.exe")
+      );
+    }
+  }
+  return uniqueExecutablePaths(candidates);
+}
+
+function quartoExecutableCandidates(rstudioExecutable) {
+  if (process.platform !== "win32") return [];
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const programRoots = windowsProgramRoots();
+  const candidates = [];
+
+  for (const override of [process.env.QUARTO_EXE, process.env.QUARTO_PATH]) {
+    if (!override) continue;
+    candidates.push(/\.exe$/i.test(override) ? override : path.join(override, "quarto.exe"));
+  }
+
+  for (const root of programRoots) {
+    candidates.push(path.join(root, "Quarto", "bin", "quarto.exe"));
+  }
+  candidates.push(
+    path.join(localAppData, "Programs", "Quarto", "bin", "quarto.exe"),
+    path.join(localAppData, "Quarto", "bin", "quarto.exe")
+  );
+
+  if (rstudioExecutable) {
+    const executableDirectory = path.dirname(rstudioExecutable);
+    for (const root of uniqueExecutablePaths([
+      executableDirectory,
+      path.dirname(executableDirectory)
+    ])) {
+      candidates.push(path.join(root, "resources", "app", "bin", "quarto", "bin", "quarto.exe"));
+    }
+  }
+  return uniqueExecutablePaths(candidates);
+}
+
+async function detectJuliaVersion() {
+  return detectBestCommand("julia", await juliaExecutableCandidates());
+}
+
+async function detectQuartoVersion(rstudioExecutable) {
+  return detectBestCommand("quarto", quartoExecutableCandidates(rstudioExecutable));
+}
+
 async function detectRPackages(r) {
   const all = [...requiredRPackages, ...optionalRPackages];
   if (!r.installed) {
@@ -636,7 +750,7 @@ async function fetchOfficialJson(url) {
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "user-agent": "mcp-r-local/0.8.1", "accept": "application/json" }
+      headers: { "user-agent": "mcp-r-local/0.8.4", "accept": "application/json" }
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.json();
@@ -649,7 +763,7 @@ async function fetchOfficialPage(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.1", "accept": "text/html" } });
+    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.4", "accept": "text/html" } });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.text();
   } finally {
@@ -673,7 +787,12 @@ async function officialVersions() {
     const urlMatch = page.match(/https:\/\/download1\.rstudio\.org\/electron\/windows\/RStudio-(\d{4}\.\d+\.\d+)-(\d+)\.exe/i);
     if (versionMatch && urlMatch) {
       const version = versionMatch[1].includes("+") ? versionMatch[1] : versionMatch[1] + "+" + urlMatch[2];
-      latest.rstudio = { version, url: urlMatch[0], source: "Posit" };
+      latest.rstudio = {
+        version,
+        url: urlMatch[0],
+        download_page_url: "https://docs.posit.co/ide/user/download.html",
+        source: "Posit"
+      };
     } else latest.errors.push("No se encontro la version estable de RStudio en Posit.");
   } catch (error) {
     latest.errors.push("Posit: " + formatOfficialFetchError(error));
@@ -752,8 +871,8 @@ async function environmentStatus() {
   const rstudioExecutable = await findRStudio();
   const rstudio = await detectRStudioVersion(rstudioExecutable);
   const [quarto, julia, git, node, npm, latest] = await Promise.all([
-    detectCommand("quarto"),
-    detectCommand("julia"),
+    detectQuartoVersion(rstudioExecutable),
+    detectJuliaVersion(),
     detectCommand("git"),
     detectCommand("node"),
     detectCommand("npm"),
@@ -778,7 +897,8 @@ async function environmentStatus() {
       installed_version: item.version,
       command: item.executable || item.command,
       latest_stable: latestItem?.version || null,
-      official_download_url: latestItem?.url || null,
+      official_download_url: latestItem?.download_page_url || latestItem?.url || null,
+      detected_via: item.detected_via || null,
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
