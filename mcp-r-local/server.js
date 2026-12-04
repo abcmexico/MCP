@@ -106,12 +106,12 @@ const tools = [
   },
   {
     name: "r_environment_health_check",
-    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; siempre selecciona la más reciente instalada para la sesión administrada, distingue la versión activa y enumera las anteriores con el método seguro disponible. No retira versiones en este diagnóstico."
+    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; siempre selecciona la más reciente instalada para la sesión administrada, distingue la versión activa y enumera las anteriores con el método seguro disponible. No retira versiones en este diagnóstico.",
     inputSchema: { type: "object", properties: {} }
   },
   {
     name: "r_environment_cleanup",
-    description: "Retira versiones anteriores elegidas por el usuario después de confirmación. PowerShell visible usa primero un desinstalador oficial verificado; si no existe, solo borra una carpeta de instalación aislada que haya sido verificada y pide una segunda confirmación escrita en esa ventana."
+    description: "Retira versiones anteriores elegidas por el usuario después de confirmación. PowerShell visible usa primero un desinstalador oficial verificado; si no existe, solo borra una carpeta de instalación aislada que haya sido verificada y pide una segunda confirmación escrita en esa ventana.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,7 +132,7 @@ const tools = [
   },
   {
     name: "r_environment_update",
-    description: "Comprueba componentes seleccionados y, con una confirmación, abre instaladores oficiales verificables en secuencia. Al terminar y verificar, r_environment_update_status presenta una lista única de versiones antiguas y solicita una confirmación para retirarlas."
+    description: "Comprueba componentes seleccionados y, con una confirmación, abre instaladores oficiales verificables en secuencia. Al terminar y verificar, r_environment_update_status presenta una lista única de versiones antiguas y solicita una confirmación para retirarlas.",
     inputSchema: {
       type: "object",
       properties: {
@@ -150,7 +150,7 @@ const tools = [
   },
   {
     name: "r_environment_update_status",
-    description: "Consulta y verifica la actualización secuencial de R, RStudio, Quarto o Julia. Al terminar, vuelve a inventariar todas las versiones y presenta las opciones de retiro para una sola pregunta de confirmación."
+    description: "Consulta y verifica la actualización secuencial de R, RStudio, Quarto o Julia. Al terminar, vuelve a inventariar todas las versiones y presenta las opciones de retiro para una sola pregunta de confirmación.",
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
