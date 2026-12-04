@@ -212,17 +212,79 @@ La respuesta de capacidades debe incluir también `mcp_r_local_update_from_githu
 
 Si falta alguna herramienta, valida la copia instalada desde PowerShell ejecutando de nuevo `Set-Location` a la carpeta final y `.\doctor.ps1` como en el paso 7. El diagnóstico debe confirmar que `config.toml` apunta al `server.js` dentro de esa misma carpeta y que el contrato estático incluye las herramientas. Si indica otra ruta, hay varias copias configuradas: conserva la ruta que muestre el diagnóstico y corrige la configuración antes de volver a consultar el MCP. Si el diagnóstico pasa pero Codex sigue sin listar la herramienta, el código local y la definición de herramientas cargada por Codex no coinciden; comparte el nombre de la herramienta ausente y la ruta comprobada para diagnosticar la conexión MCP. No uses otro servidor R para sustituirla.
 
-Cuando quieras actualizar, indica primero qué componente deseas actualizar. Codex debe confirmar contigo antes de llamar `r_environment_update` con `confirm=true`. Por ejemplo, para Quarto:
+### Actualizar un componente
+
+Primero pide al agente que compruebe las versiones. No abrirá ningún instalador hasta que confirmes.
+
+#### R
+
+En Codex, escribe:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Quiero actualizar Quarto. Confirma la versión instalada y la estable disponible.
-Pregúntame antes de abrir el instalador oficial.
+Comprueba la versión instalada y la última versión estable oficial de R.
+Dime si hay una actualización. Si la hay, explícame si el MCP puede verificar
+el instalador oficial y pregúntame antes de abrirlo. No abras nada todavía.
 ~~~
 
-Tras tu confirmación explícita, Codex puede solicitar `r_environment_update` con `component="quarto"` y `confirm=true`. Para Julia, usa `component="julia"`. Para actualizar ambos conjuntamente, usa `component="all"`; para solo R y RStudio se conserva `component="both"`.
+#### RStudio
 
-Antes de abrir un instalador, el MCP exige una huella SHA-256 oficial y abre el instalador en modo interactivo. Quarto y Julia publican esta huella. Las fuentes consultadas de R y RStudio no proporcionan actualmente SHA-256 al MCP, así que esas actualizaciones se detienen sin abrir el instalador; actualízalas manualmente desde CRAN o Posit mientras se valida un método equivalente de firma del editor. Cierra RStudio antes de actualizar R o RStudio; las actualizaciones de Quarto y Julia no lo cierran. Cuando termine el asistente, vuelve a ejecutar `r_environment_health_check` para confirmar las versiones nuevas. No se informará que una actualización terminó solo porque el instalador se haya abierto.
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Comprueba la versión instalada y la última versión estable oficial de RStudio.
+Dime si hay una actualización. Si la hay, explícame si el MCP puede verificar
+el instalador oficial y pregúntame antes de abrirlo. No abras nada todavía.
+~~~
+
+#### Quarto
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Comprueba la versión instalada y la última versión estable oficial de Quarto.
+Dime si hay una actualización y pregúntame antes de abrir el instalador oficial.
+No abras nada todavía.
+~~~
+
+#### Julia
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Comprueba la versión instalada y la última versión estable oficial de Julia.
+Dime si hay una actualización. Si la hay, explícame si el MCP puede verificar
+el instalador oficial y pregúntame antes de abrirlo. No abras nada todavía.
+~~~
+
+Si el agente confirma que puede verificar el instalador y te pide autorización, responde **“Confirmo la actualización de [componente]”**. El MCP descargará el instalador oficial, comprobará su SHA-256 y abrirá el asistente. Sigue sus instrucciones. Después, el agente comprobará que quedó instalada la versión esperada.
+
+**Nota sobre R y RStudio:** la fuente oficial que consulta actualmente el MCP no proporciona una huella SHA-256 que este pueda verificar. Por seguridad, el MCP no abrirá esos instaladores automáticamente. Si los seleccionas, explicará esta limitación y te indicará que los actualices desde [CRAN](https://cran.r-project.org/bin/windows/base/) o [Posit](https://docs.posit.co/ide/user/download.html). Quarto y Julia sí pueden instalarse cuando sus fuentes oficiales entregan una huella válida.
+
+### Actualizar varios componentes
+
+Puedes pedir varios en un solo mensaje. Por ejemplo:
+
+~~~text
+Usa exclusivamente el servidor MCP llamado r.
+Quiero actualizar R y Quarto.
+Comprueba primero las versiones instaladas y las estables oficiales.
+Omite lo que ya esté actualizado. Antes de abrir cualquier instalador,
+muéstrame una sola lista con lo que se actualizará y lo que requiere
+actualización manual, y pídeme una única confirmación.
+Después de que confirme, abre los instaladores verificables uno por uno.
+Comprueba el resultado de cada uno antes de abrir el siguiente.
+~~~
+
+El MCP admite una selección de uno o varios componentes. Para la selección múltiple, el agente usa r_environment_update con components=["r","quarto"]; los valores permitidos son r, rstudio, quarto y julia. Conserva component para una sola opción, además de los alias anteriores both y all.
+
+El proceso es:
+
+1. El agente comprueba versiones oficiales y locales, y omite los componentes que ya están al día.
+2. Te muestra qué instaladores puede verificar y cuáles requieren una actualización manual. Espera una sola confirmación.
+3. Después de tu confirmación, abre cada instalador verificable de forma secuencial. Nunca abre más de uno a la vez.
+4. Mientras instala, el agente consulta r_environment_update_status con el identificador que recibió. Debe seguir consultándolo hasta que complete=true o failed=true; la respuesta running solo significa que el asistente sigue abierto.
+5. El MCP comprueba la versión instalada antes de continuar con el siguiente componente. Si una instalación falla o no se confirma, detiene la secuencia y explica el resultado.
+6. Si hay un instalador verificable de R o RStudio en la secuencia y RStudio está abierto, el MCP se detendrá y pedirá cerrarlo. No cierra procesos por su cuenta.
+7. Al terminar, vuelve a ejecutar r_environment_health_check. Si hubo componentes que requerían actualización manual, el resultado los seguirá mostrando en blocked; complete=true significa que terminó la parte automatizada, no que esos componentes manuales se hayan actualizado.
+
 
 ## Licencia y responsabilidad
 
@@ -299,6 +361,7 @@ Las instrucciones para estas operaciones se escriben en Codex:
 - r_execute
 - r_environment_health_check
 - r_environment_update
+- r_environment_update_status
 - r_list_packages
 - r_workspace_ls
 - r_test_package
