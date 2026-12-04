@@ -5,7 +5,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.MyCommand.Path)).TrimEnd('\')
 $manifestPath = Join-Path $sourceRoot 'manifest.json'
-$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
+$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','runtime-tool-utils.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','fixtures\datos_validacion.csv','DISCLAIMER.md','LICENSE','docs\actualizacion-desde-github.md','actualizar-desde-github.ps1')
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
   throw "Fuente incompleta: falta manifest.json en $sourceRoot"
@@ -47,11 +47,15 @@ try { $nodeVersion = [version]$nodeVersionText } catch { throw "No se pudo inter
 $systemCaSupported = ($nodeVersion.Major -eq 22 -and $nodeVersion -ge [version]'22.19.0') -or ($nodeVersion.Major -ge 24 -and $nodeVersion -ge [version]'24.6.0')
 if (-not $systemCaSupported) { throw "Node.js $nodeVersionText no admite NODE_USE_SYSTEM_CA. Instala Node.js LTS 22.19.0+ o 24.6.0+." }
 
-foreach ($toolName in @('git','quarto','julia')) {
-  $toolCommand = Get-Command $toolName -ErrorAction SilentlyContinue
-  if (-not $toolCommand) { throw "$toolName no esta disponible." }
-  & $toolCommand.Source --version | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "$toolName no responde correctamente." }
+. (Join-Path $sourceRoot 'runtime-tool-utils.ps1')
+$gitCommand = Get-Command git -ErrorAction SilentlyContinue
+if (-not $gitCommand) { throw 'Git no esta disponible en PATH.' }
+& $gitCommand.Source --version | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Git no responde correctamente.' }
+foreach ($toolName in @('quarto','julia')) {
+  $runtimeTool = Resolve-McpRuntimeTool -Name $toolName
+  if (-not $runtimeTool) { throw "$toolName no se encontro en PATH, las ubicaciones de instalacion habituales ni el Registro de Windows." }
+  Write-Host "$toolName detectado: $($runtimeTool.version) ($($runtimeTool.executable))" -ForegroundColor Green
 }
 
 $rstudioCandidates = @(
@@ -227,6 +231,7 @@ function Update-CodexConfig([string]$SnippetPath) {
 $stageRoot = Join-Path $chatgptRoot ('.mcp-r-local-stage-' + [Guid]::NewGuid().ToString('N'))
 $retiredRoot = $null
 $noBackupAccepted = $false
+$backupChoice = if (Test-Path -LiteralPath $targetRoot -PathType Container) { 'pending' } else { 'not_applicable' }
 $promoted = $false
 
 try {
@@ -324,6 +329,7 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
       $risk = Read-Host 'No se creara respaldo de la instalacion. Escribe CONTINUAR-SIN-RESPALDO para asumir el riesgo'
       if ($risk -cne 'CONTINUAR-SIN-RESPALDO') { throw 'Cancelado: la instalacion existente no se modifico.' }
       $noBackupAccepted = $true
+      $backupChoice = 'skipped_by_user'
       Write-Warning 'Continuando sin respaldo de la instalacion existente por solicitud del usuario.'
     } else {
       $retiredRoot = "$targetRoot-backup-$([Guid]::NewGuid().ToString('N'))"
@@ -334,6 +340,7 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
           throw "El respaldo no contiene el archivo esencial $name. Se intentara restaurar la instalacion anterior."
         }
       }
+      $backupChoice = 'created'
       Write-Host "Respaldo conservado y verificado: $retiredRoot" -ForegroundColor Yellow
     }
   }
@@ -346,6 +353,13 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
     Move-Item -LiteralPath $stageRoot -Destination $targetRoot
   }
   $promoted = $true
+
+  $installStatePath = Join-Path $targetRoot 'runtime\install-state.json'
+  $installState = Get-Content -LiteralPath $installStatePath -Raw | ConvertFrom-Json
+  $installState | Add-Member -NotePropertyName backup_choice -NotePropertyValue $backupChoice -Force
+  $installState | Add-Member -NotePropertyName backup_created -NotePropertyValue ([bool]$retiredRoot) -Force
+  $installState | Add-Member -NotePropertyName backup_path -NotePropertyValue $retiredRoot -Force
+  $installState | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $installStatePath -Encoding utf8
 
   $codexResult = Update-CodexConfig -SnippetPath (Join-Path $targetRoot 'codex-mcp-r.toml')
   $statePath = Join-Path $targetRoot 'runtime\install-state.json'
