@@ -73,7 +73,7 @@ const tools = [
 
   {
     name: "mcp_r_local_update_from_github",
-    description: "Descarga main desde abcmexico/MCP y actualiza mcp-r-local en un proceso PowerShell visible e independiente. Exige confirmacion explicita.",
+    description: "Descarga main desde abcmexico/MCP en PowerShell visible. Exige confirmación para actualizar; al terminar, el agente pedirá otra confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,7 +85,7 @@ const tools = [
   },
   {
     name: "mcp_r_local_update_status",
-    description: "Consulta el progreso de una actualizacion de mcp-r-local iniciada desde GitHub.",
+    description: "Consulta el progreso y estado final de la actualización. Si stage es completed, pide confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
@@ -326,7 +326,7 @@ async function startMcpGithubUpdate(repositoryUrl, confirm) {
       ok: false,
       stage: "confirmation_required",
       requires_confirmation: true,
-      message: "La actualización descargará main desde abcmexico/MCP, conservará entrada y salidas, actualizará la instalación local y abrirá una ventana PowerShell visible. Confirma antes de continuar."
+      message: "La actualización descargará main desde abcmexico/MCP, creará y verificará el respaldo elegido, conservará entrada y salidas y abrirá PowerShell visible. Al terminar, antes de cerrar el proceso MCP actual y cargar la nueva revisión, se te pedirá una segunda confirmación para reiniciar solo el servidor r desde Codex. Confirma si autorizas iniciar la actualización."
     };
   }
   if (repositoryUrl && repositoryUrl !== officialRepository) {

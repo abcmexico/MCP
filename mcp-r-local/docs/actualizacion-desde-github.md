@@ -8,7 +8,7 @@ En una conversación nueva o existente de Codex, pega el bloque indicado en la s
 
 La actualización se realiza en una ventana PowerShell visible e independiente. Codex puede permanecer abierto; cierra RStudio y guarda tus proyectos antes de iniciar. En la ventana visible, el instalador te pedirá elegir RESPALDAR o NO y CONTINUAR-SIN-RESPALDO. El proceso conserva los archivos de entrada y salida y reinstala el CSV estándar desde el repositorio.
 
-Codex consulta el estado usando el job_id y solo informa éxito cuando la herramienta devuelve stage completed. Reinicia Codex Desktop después de ese estado.
+Codex consulta el estado usando el job_id y solo informa éxito cuando la herramienta devuelve stage completed. Al terminar, presenta la ruta del respaldo y la versión instalada y pide una segunda confirmación para que Codex termine el proceso MCP r actual e inicie el actualizado. En Codex Desktop, abre Configuración > Servidores MCP y selecciona Restart en r; Codex termina el proceso anterior e inicia la revisión nueva. No se requiere cerrar toda la aplicación. Después verifica package_version en una conversación nueva.
 
 ## Primera actualización o alternativa manual
 
@@ -54,9 +54,9 @@ Si la instalación ya existe, escribe RESPALDAR para conservarla. Si eliges no c
 
 El instalador prepara dependencias y archivos en una carpeta aislada, preserva entrada y salidas, actualiza solo el bloque [mcp_servers.r] conservando los demás MCP y ejecuta doctor.ps1. El CSV estándar se repone desde GitHub para que la prueba sea reproducible. Espera el mensaje “Instalacion promovida, conectada y verificada.” Si el proceso falla, conserva la ventana y no copies archivos encima.
 
-### 3. Reinicia y confirma
+### 3. Recarga el servidor MCP y confirma
 
-Cuando la instalación termine, reinicia Codex Desktop. En una conversación nueva solicita:
+Cuando la instalación termine, en Codex Desktop abre Configuración > Servidores MCP y selecciona Restart en r. Esta acción termina la instancia anterior y lanza el servidor desde los archivos recién instalados. Después, en una conversación nueva solicita:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
