@@ -174,7 +174,7 @@ Write-Host "Paquetes R requeridos: $($rPackages -join ', ')" -ForegroundColor Da
 if ($failures.Count -eq 0) {
   Write-Host 'Estado: correcto' -ForegroundColor Green
   Write-Host 'La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].' -ForegroundColor DarkGray
-  Write-Host 'MCP Inspector: disponible. ¿Quieres que Codex lo ejecute para comprobar la conexión?' -ForegroundColor DarkGray
+  Write-Host 'MCP Inspector: disponible. ¿Quieres que Codex lo ejecute? Si quieres hacerlo tú, usa .\validar-inspector.ps1.' -ForegroundColor DarkGray
   exit 0
 }
 Write-Host 'Estado: incompleto' -ForegroundColor Yellow
