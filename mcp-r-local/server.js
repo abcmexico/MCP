@@ -59,7 +59,7 @@ const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
-  { name: "mcp-r-local", version: "0.8.2" },
+  { name: "mcp-r-local", version: "0.8.3" },
   { capabilities: { tools: {} } }
 );
 
@@ -778,6 +778,7 @@ async function environmentStatus() {
       installed_version: item.version,
       command: item.executable || item.command,
       latest_stable: latestItem?.version || null,
+      official_download_url: latestItem?.url || null,
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
