@@ -264,7 +264,7 @@ Puedes pedir varios en un solo mensaje. Por ejemplo:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Quiero actualizar R y Quarto.
+Quiero actualizar R, RStudio, Quarto y Julia.
 Comprueba primero las versiones instaladas y las estables oficiales.
 Omite lo que ya esté actualizado. Antes de abrir cualquier instalador,
 muéstrame una sola lista con lo que se actualizará y lo que requiere
@@ -273,7 +273,7 @@ Después de que confirme, abre los instaladores verificables uno por uno.
 Comprueba el resultado de cada uno antes de abrir el siguiente.
 ~~~
 
-El MCP admite una selección de uno o varios componentes. Para la selección múltiple, el agente usa r_environment_update con components=["r","quarto"]; los valores permitidos son r, rstudio, quarto y julia. Conserva component para una sola opción, además de los alias anteriores both y all.
+El MCP admite una selección de uno o varios componentes. Para la selección múltiple, el agente usa r_environment_update con components=["r","rstudio","quarto","julia"]; los valores permitidos son r, rstudio, quarto y julia. Conserva component para una sola opción, además de los alias anteriores both y all. Cambia esa lista por los componentes que quieras actualizar.
 
 El proceso es:
 
