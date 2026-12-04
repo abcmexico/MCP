@@ -5,6 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { buildRscriptCandidates, rankRDetections, buildVersionInventory, packageActivationState, compareVersions } from "./environment-version-utils.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -104,7 +105,7 @@ const tools = [
   },
   {
     name: "r_environment_health_check",
-    description: "Verifica R/RStudio, Quarto, Julia, paquetes, Git, Node.js LTS y npm; compara versiones oficiales.",
+    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; enumera todas las instalaciones y distingue la versión activa.",
     inputSchema: { type: "object", properties: {} }
   },
   {
@@ -244,27 +245,14 @@ async function packageActivationStatus() {
   try {
     const diskPackage = JSON.parse(await fs.readFile(path.join(packageRoot, "package.json"), "utf8"));
     const installedVersion = typeof diskPackage.version === "string" ? diskPackage.version : null;
-    const activationRequired = Boolean(installedVersion && installedVersion !== packageVersion);
-    return {
-      loaded_package_version: packageVersion,
-      installed_package_version: installedVersion,
-      activation_required: activationRequired,
-      activation_confirmation_required: activationRequired,
-      activation_next_action: activationRequired
-        ? "Informa la versión cargada y la instalada. Pregunta si autoriza reiniciar solo el servidor MCP r; después de confirmar, usa Codex > Configuración > Servidores MCP > Restart. No termines el proceso con PowerShell."
-        : null
-    };
+    return packageActivationState(packageVersion, installedVersion);
   } catch (error) {
     return {
-      loaded_package_version: packageVersion,
-      installed_package_version: null,
-      activation_required: null,
-      activation_confirmation_required: false,
+      ...packageActivationState(packageVersion, null),
       activation_error: String(error.message || error)
     };
   }
 }
-
 function resolveInside(root, value) {
   const base = path.resolve(root);
   const candidate = path.resolve(base, value || ".");
@@ -498,7 +486,7 @@ async function processState() {
   if (process.platform !== "win32") {
     return { supported: false, any_running: false, visible: false, visible_pids: [], hidden_pids: [], processes: [] };
   }
-  const command = "$items=@(Get-Process -Name rstudio,rsession -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{id=$_.Id;name=$_.ProcessName;main_window_handle=[int64]$_.MainWindowHandle;responding=$_.Responding} }); $items | ConvertTo-Json -Compress";
+  const command = "$items=@(Get-Process -Name rstudio,rsession -ErrorAction SilentlyContinue | ForEach-Object { $p=$_; $exe=$null; try { $exe=$p.Path } catch {}; [pscustomobject]@{id=$p.Id;name=$p.ProcessName;main_window_handle=[int64]$p.MainWindowHandle;responding=$p.Responding;executable=$exe} }); $items | ConvertTo-Json -Compress";
   try {
     const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command]);
     if (!response.stdout.trim()) return { supported: true, any_running: false, visible: false, visible_pids: [], hidden_pids: [], processes: [] };
@@ -519,29 +507,27 @@ async function processState() {
   }
 }
 
-async function findRStudio() {
+function rstudioExecutableCandidates() {
   const candidates = [];
   if (process.env.RSTUDIO_EXE) candidates.push(process.env.RSTUDIO_EXE);
   if (process.env.RSTUDIO) candidates.push(process.env.RSTUDIO);
   if (process.platform === "win32") {
-    const pf = process.env.ProgramFiles || "C:\\Program Files";
-    const pfx86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
     const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    for (const root of windowsProgramRoots()) {
+      candidates.push(path.join(root, "RStudio", "bin", "rstudio.exe"));
+      candidates.push(path.join(root, "RStudio", "rstudio.exe"));
+    }
     candidates.push(
-      path.join(pf, "RStudio", "bin", "rstudio.exe"),
-      path.join(pf, "RStudio", "rstudio.exe"),
-      path.join(pfx86, "RStudio", "bin", "rstudio.exe"),
       path.join(localAppData, "Programs", "RStudio", "bin", "rstudio.exe"),
       path.join(localAppData, "Programs", "RStudio", "rstudio.exe")
     );
   }
-  for (const candidate of candidates) {
-    try {
-      await fs.access(candidate);
-      return candidate;
-    } catch {}
-  }
-  return null;
+  return uniqueExecutablePaths(candidates);
+}
+
+async function findRStudio() {
+  const detected = await detectRStudioInstallations();
+  return detected.executable || null;
 }
 
 async function findRscript() {
@@ -575,16 +561,6 @@ function parseVersion(text) {
   return match ? match[1] : null;
 }
 
-function compareVersions(left, right) {
-  const a = String(left || "").split(/[.+-]/).map(value => Number(value) || 0);
-  const b = String(right || "").split(/[.+-]/).map(value => Number(value) || 0);
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    if ((a[index] || 0) > (b[index] || 0)) return 1;
-    if ((a[index] || 0) < (b[index] || 0)) return -1;
-  }
-  return 0;
-}
-
 function cleanRExecutable(value) {
   let cleaned = String(value || "").trim();
   if (cleaned.length >= 2 && cleaned.startsWith('"') && cleaned.endsWith('"')) cleaned = cleaned.slice(1, -1);
@@ -611,25 +587,9 @@ function activeRSource(executable) {
 }
 
 async function findRInstallationCandidates(activeExecutable) {
-  const candidates = [];
-  const seen = new Set();
-  const add = (value, detectedVia) => {
-    const executable = cleanRExecutable(value);
-    if (!executable) return;
-    const key = path.resolve(executable).toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    candidates.push({ executable, detected_via: detectedVia });
-  };
-
+  const standardInstallDirs = [];
+  const pathExecutables = [];
   const activeSource = activeRSource(activeExecutable);
-  add(activeExecutable, activeSource);
-  if (process.env.RSCRIPT) add(process.env.RSCRIPT, "RSCRIPT");
-  if (process.env.R_HOME) {
-    add(path.join(process.env.R_HOME, "bin", "x64", "Rscript.exe"), "R_HOME");
-    add(path.join(process.env.R_HOME, "bin", "Rscript.exe"), "R_HOME");
-    add(path.join(process.env.R_HOME, "bin", "Rscript"), "R_HOME");
-  }
 
   if (process.platform === "win32") {
     for (const programRoot of windowsProgramRoots()) {
@@ -639,23 +599,25 @@ async function findRInstallationCandidates(activeExecutable) {
         entries = await fs.readdir(rRoot, { withFileTypes: true });
       } catch {}
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        add(path.join(rRoot, entry.name, "bin", "x64", "Rscript.exe"), "standard_install_location");
-        add(path.join(rRoot, entry.name, "bin", "Rscript.exe"), "standard_install_location");
+        if (entry.isDirectory()) standardInstallDirs.push(path.join(rRoot, entry.name));
       }
     }
     try {
       const response = await executeProcess("where.exe", ["Rscript.exe"], { timeoutMs: 5000 });
       if (response.code === 0) {
-        for (const candidate of response.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
-          add(candidate, "PATH");
-        }
+        pathExecutables.push(...response.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean));
       }
     } catch {}
-  } else {
-    add("Rscript", "PATH");
   }
-  return { candidates, activeSource };
+  return buildRscriptCandidates({
+    activeExecutable,
+    activeSource,
+    configuredRscript: process.env.RSCRIPT,
+    rHome: process.env.R_HOME,
+    standardInstallDirs,
+    pathExecutables,
+    platform: process.platform
+  });
 }
 
 async function detectRVersion() {
@@ -680,18 +642,8 @@ async function detectRVersion() {
     }
   }
 
-  const ordered = [...detections].sort((left, right) =>
-    compareVersions(right.version, left.version) || Number(right.is_active) - Number(left.is_active)
-  );
-  const selected = ordered.find(item => item.version) || ordered[0] || null;
-  const active = detections.find(item => item.is_active) || null;
-  const availableInstallations = ordered.map(item => ({
-    version: item.version || null,
-    executable: item.executable,
-    detected_via: item.detected_via,
-    active: item.is_active
-  }));
-
+  const ranked = rankRDetections(detections, activeExecutable, process.platform);
+  const { selected, active, available_installations, active_is_highest_installed } = ranked;
   return {
     installed: detections.length > 0,
     executable: active?.executable || selected?.executable || activeExecutable,
@@ -701,8 +653,8 @@ async function detectRVersion() {
     active_version: active?.version || null,
     active_executable: active?.executable || activeExecutable,
     active_source: active?.detected_via || activeSource,
-    active_is_highest_installed: Boolean(active?.version && selected?.version && compareVersions(active.version, selected.version) === 0),
-    available_installations: availableInstallations,
+    active_is_highest_installed,
+    available_installations,
     ...(detections.length === 0 ? { error: "No se detectó un Rscript ejecutable en RSCRIPT, R_HOME, PATH ni las ubicaciones estándar de Windows." } : {})
   };
 }
@@ -723,6 +675,76 @@ async function detectRStudioVersion(executable) {
   }
 }
 
+
+async function findRStudioRegistryInstallations() {
+  if (process.platform !== "win32") return [];
+  const script = [
+    "$roots = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')",
+    "$items = foreach ($root in $roots) { if (Test-Path -LiteralPath $root) { foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) { $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue; if ($entry.DisplayName -and ([string]$entry.DisplayName -match '(?i)RStudio|Posit Desktop')) {",
+    "$exe = $null; $location = [string]$entry.InstallLocation; if ($location) { foreach ($candidate in @((Join-Path $location 'bin\\rstudio.exe'),(Join-Path $location 'rstudio.exe'))) { if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate; break } } }",
+    "if (-not $exe -and $entry.DisplayIcon) { $icon = [string]$entry.DisplayIcon -replace ',\\s*-?\\d+$',''; $icon = $icon.Trim([char]34); if (Test-Path -LiteralPath $icon -PathType Leaf) { $exe = $icon } }",
+    "[PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe; display_name = [string]$entry.DisplayName }",
+    "} } } }; if ($items) { $items | ConvertTo-Json -Compress -Depth 3 }"
+  ].join("\n");
+  try {
+    const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 10000 });
+    if (response.code !== 0 || !response.stdout.trim()) return [];
+    const parsed = JSON.parse(response.stdout.trim());
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(item => item && typeof item === "object");
+  } catch {
+    return [];
+  }
+}
+
+async function detectRStudioInstallations() {
+  const registryEntries = await findRStudioRegistryInstallations();
+  const candidates = new Map();
+  const addCandidate = (executable, detectedVia) => {
+    if (!executable) return;
+    const key = path.resolve(executable).toLowerCase();
+    if (!candidates.has(key)) candidates.set(key, { executable, detected_via: detectedVia });
+  };
+  for (const executable of rstudioExecutableCandidates()) addCandidate(executable, "standard_install_location");
+  for (const executable of await findCommandPathsOnPath("rstudio")) addCandidate(executable, "PATH");
+  for (const item of registryEntries) addCandidate(item.executable, "Windows registry");
+
+  const installations = [];
+  for (const candidate of candidates.values()) {
+    if (!(await isExecutableFile(candidate.executable))) continue;
+    const detected = await detectRStudioVersion(candidate.executable);
+    if (detected.version) {
+      installations.push({
+        version: detected.version,
+        executable: candidate.executable,
+        detected_via: candidate.detected_via
+      });
+    }
+  }
+  for (const item of registryEntries) {
+    const version = parseVersion(item.version);
+    if (version && !installations.some(existing =>
+      existing.version === version &&
+      (!item.executable || path.resolve(existing.executable).toLowerCase() === path.resolve(item.executable).toLowerCase())
+    )) {
+      installations.push({
+        version,
+        executable: item.executable || null,
+        detected_via: "Windows registry"
+      });
+    }
+  }
+  const inventory = buildVersionInventory(installations, process.platform);
+  const selected = inventory.available_installations[0] || null;
+  return {
+    installed: Boolean(selected),
+    version: selected?.version || null,
+    executable: selected?.executable || null,
+    command: selected?.executable || null,
+    detected_via: selected?.detected_via || null,
+    available_installations: inventory.available_installations
+  };
+}
+
 async function detectCommand(command, args = ["--version"]) {
   try {
     const response = await executeProcess(command, args, { timeoutMs: 10000 });
@@ -735,6 +757,20 @@ async function detectCommand(command, args = ["--version"]) {
     };
   } catch (error) {
     return { installed: false, command, version: null, error: error.message };
+  }
+}
+
+
+async function findCommandPathsOnPath(command) {
+  if (process.platform !== "win32") return [];
+  try {
+    const response = await executeProcess("where.exe", [command], { timeoutMs: 5000 });
+    if (response.code !== 0) return [];
+    return uniqueExecutablePaths(response.stdout.split(/\\r?\\n/)
+      .map(value => value.trim())
+      .filter(value => value && value.toLowerCase().endsWith(".exe")));
+  } catch {
+    return [];
   }
 }
 
@@ -757,22 +793,43 @@ async function isExecutableFile(candidate) {
   }
 }
 
-async function detectBestCommand(command, candidatePaths = []) {
+async function detectBestCommand(command, candidatePaths = [], pathCandidates = []) {
   const detections = [];
+  const addDetection = async (executable, detectedVia) => {
+    if (!executable || !(await isExecutableFile(executable))) return;
+    const key = path.resolve(executable).toLowerCase();
+    if (detections.some(item => path.resolve(item.executable).toLowerCase() === key)) return;
+    const detected = await detectCommand(executable);
+    if (detected.installed && detected.version) {
+      detections.push({ ...detected, executable, detected_via: detectedVia });
+    }
+  };
+  for (const candidate of pathCandidates) await addDetection(candidate, "PATH");
+  for (const candidate of uniqueExecutablePaths(candidatePaths)) await addDetection(candidate, "standard_install_location");
+
   const fromPath = await detectCommand(command);
-  if (fromPath.installed) detections.push({ ...fromPath, detected_via: "PATH" });
-
-  for (const candidate of uniqueExecutablePaths(candidatePaths)) {
-    if (!(await isExecutableFile(candidate))) continue;
-    const detected = await detectCommand(candidate);
-    if (detected.installed) detections.push({ ...detected, detected_via: "standard_install_location" });
+  if (!detections.length && fromPath.installed && fromPath.version) {
+    detections.push({ ...fromPath, executable: fromPath.command, detected_via: "PATH" });
   }
-
-  const withVersion = detections.filter(item => item.version);
-  withVersion.sort((left, right) => compareVersions(right.version, left.version));
-  const selected = withVersion[0] || detections[0];
+  detections.sort((left, right) => compareVersions(right.version, left.version));
+  const selected = detections[0] || fromPath;
+  const active = pathCandidates.length
+    ? detections.find(item => item.detected_via === "PATH") || null
+    : fromPath.installed ? fromPath : null;
   return selected
-    ? { ...selected, executable: selected.command }
+    ? {
+        ...selected,
+        executable: selected.executable || selected.command,
+        active_version: active?.version || null,
+        active_executable: active?.executable || active?.command || null,
+        active_source: active ? "PATH" : null,
+        available_installations: detections.map(item => ({
+          version: item.version,
+          executable: item.executable || item.command,
+          detected_via: item.detected_via,
+          active: Boolean(active && (item.executable || item.command) === (active.executable || active.command))
+        }))
+      }
     : fromPath;
 }
 
@@ -963,25 +1020,36 @@ async function findQuartoRegistryInstallations() {
 async function detectQuartoVersion(rstudioExecutable) {
   const registryEntries = await findQuartoRegistryInstallations();
   const registryCandidates = registryEntries.map(item => item.executable).filter(Boolean);
+  const pathCandidates = await findCommandPathsOnPath("quarto");
   const detected = await detectBestCommand(
     "quarto",
-    [...quartoExecutableCandidates(rstudioExecutable), ...registryCandidates]
+    [...quartoExecutableCandidates(rstudioExecutable), ...registryCandidates],
+    pathCandidates
   );
-  const choices = [];
-  if (detected.installed && detected.version) choices.push(detected);
-  for (const item of registryEntries) {
-    const version = parseVersion(item.version);
-    if (!version) continue;
-    choices.push({
-      installed: true,
-      version,
-      command: item.executable || null,
+  const inventory = buildVersionInventory([
+    ...(detected.available_installations || []),
+    ...registryEntries.map(item => ({
+      version: parseVersion(item.version),
       executable: item.executable || null,
       detected_via: "Windows registry"
-    });
-  }
-  choices.sort((left, right) => compareVersions(right.version, left.version));
-  return choices[0] || detected;
+    }))
+  ], process.platform);
+  const selected = inventory.available_installations[0] || null;
+  return {
+    ...detected,
+    installed: Boolean(selected || detected.installed),
+    version: selected?.version || detected.version || null,
+    executable: selected?.executable || detected.executable || null,
+    command: selected?.executable || detected.command || "quarto",
+    detected_via: selected?.detected_via || detected.detected_via || null,
+    active_version: detected.active_version || null,
+    active_executable: detected.active_executable || null,
+    active_source: detected.active_source || null,
+    active_is_highest_installed: Boolean(
+      detected.active_version && selected?.version && compareVersions(detected.active_version, selected.version) === 0
+    ),
+    available_installations: inventory.available_installations
+  };
 }
 
 async function detectRPackages(r) {
@@ -1161,8 +1229,28 @@ async function officialVersions() {
 
 async function environmentStatus() {
   const r = await detectRVersion();
-  const rstudioExecutable = await findRStudio();
-  const rstudio = await detectRStudioVersion(rstudioExecutable);
+  const rstudio = await detectRStudioInstallations();
+  const rstudioProcesses = await processState();
+  const runningRStudio = (rstudioProcesses.processes || []).find(item =>
+    String(item.name).toLowerCase() === "rstudio" && Number(item.main_window_handle) > 0 && item.executable
+  );
+  if (runningRStudio?.executable) {
+    const activeRStudio = rstudio.available_installations.find(item =>
+      path.resolve(item.executable).toLowerCase() === path.resolve(runningRStudio.executable).toLowerCase()
+    );
+    const detected = activeRStudio ? null : await detectRStudioVersion(runningRStudio.executable);
+    rstudio.active_version = activeRStudio?.version || detected?.version || null;
+    rstudio.active_executable = runningRStudio.executable;
+    rstudio.active_source = "running_process";
+  } else {
+    rstudio.active_version = null;
+    rstudio.active_executable = null;
+    rstudio.active_source = rstudioProcesses.any_running ? "process_path_unavailable" : "not_running";
+  }
+  rstudio.active_is_highest_installed = Boolean(
+    rstudio.active_version && rstudio.version && compareVersions(rstudio.active_version, rstudio.version) === 0
+  );
+  const rstudioExecutable = rstudio.executable || null;
   const [quarto, julia, git, node, npm, latest] = await Promise.all([
     detectQuartoVersion(rstudioExecutable),
     detectJuliaVersion(),
@@ -1185,28 +1273,37 @@ async function environmentStatus() {
   const components = Object.fromEntries(Object.entries(local).map(([name, item]) => {
     const latestItem = latestByName[name];
     const comparisonKnown = Boolean(item.version && latestItem?.version);
+    const detectedInstallations = Array.isArray(item.available_installations) && item.available_installations.length
+      ? item.available_installations
+      : item.version
+        ? [{
+            version: item.version,
+            executable: item.executable || item.command || null,
+            detected_via: item.detected_via || null,
+            active: Boolean(item.active_version && item.active_version === item.version)
+          }]
+        : [];
+    const inventory = buildVersionInventory(detectedInstallations, process.platform);
     return [name, {
-      installed: item.installed,
-      installed_version: item.version,
+      installed: Boolean(item.installed || item.version),
+      installed_version: item.version || inventory.available_installations[0]?.version || null,
       command: item.executable || item.command,
       latest_stable: latestItem?.version || null,
       official_download_url: latestItem?.download_page_url || latestItem?.url || null,
       detected_via: item.detected_via || null,
-      ...(name === "r" ? {
-        active_version: item.active_version || null,
-        active_executable: item.active_executable || null,
-        active_source: item.active_source || null,
-        active_is_highest_installed: item.active_is_highest_installed ?? null,
-        available_installations: item.available_installations || []
-      } : {}),
-      ...(name === "julia" ? {
-        active_version: item.active_version || null,
-        active_executable: item.active_executable || null,
-        active_source: item.active_source || null,
-        active_is_highest_installed: item.active_is_highest_installed ?? null,
-        available_installations: item.available_installations || [],
-        probe_results: item.probe_results || []
-      } : {}),
+      active_version: item.active_version || null,
+      active_executable: item.active_executable || null,
+      active_source: item.active_source || null,
+      active_is_highest_installed: item.active_is_highest_installed ?? null,
+      available_installations: inventory.available_installations,
+      multiple_versions_detected: inventory.multiple_versions_detected,
+      older_installations: inventory.older_installations,
+      cleanup_recommended: inventory.cleanup_recommended,
+      cleanup_requires_confirmation: inventory.cleanup_requires_confirmation,
+      cleanup_next_action: inventory.cleanup_recommended
+        ? "Pregunta si quiere conservar o desinstalar las versiones anteriores. Recomienda dejar solo la más reciente, pero no desinstales sin confirmación específica ni antes de verificar qué versión usan sus proyectos."
+        : null,
+      ...(name === "julia" ? { probe_results: item.probe_results || [] } : {}),
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
@@ -1911,6 +2008,25 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
   const name = request.params.name;
   const args = request.params.arguments || {};
   try {
+    const activationSafeTools = new Set([
+      "mcp_r_local_capabilities",
+      "mcp_r_local_health_check",
+      "rstudio_health_check",
+      "mcp_r_local_update_from_github",
+      "mcp_r_local_update_status",
+      "r_environment_update_status"
+    ]);
+    if (!activationSafeTools.has(name)) {
+      const activation = await packageActivationStatus();
+      if (activation.activation_required !== false) {
+        return result({
+          ok: false,
+          stage: "activation_required",
+          ...activation,
+          message: activation.activation_next_action || "La versión cargada no coincide con una versión instalada verificable. Detén el diagnóstico/análisis y solicita autorización antes de reiniciar solo el servidor MCP r."
+        }, true);
+      }
+    }
     if (name === "mcp_r_local_update_from_github") {
       const update = await startMcpGithubUpdate(args.repository_url, args.confirm === true);
       const nonErrorStages = ["confirmation_required", "close_rstudio_first", "update_already_running"];
