@@ -131,6 +131,23 @@ if (-not $chatgptRoot) {
 }
 
 $targetRoot = [IO.Path]::GetFullPath((Join-Path $chatgptRoot 'MCP\mcp-r-local')).TrimEnd('\')
+$previousMcpProcessIds = @()
+$previousMcpProcessScan = 'complete'
+try {
+  $targetServerPath = [IO.Path]::GetFullPath((Join-Path $targetRoot 'server.js')).Replace('/','\')
+  $previousMcpProcessIds = @(
+    Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop |
+      Where-Object {
+        $commandLine = [string]$_.CommandLine
+        if ([string]::IsNullOrWhiteSpace($commandLine)) { return $false }
+        $commandLine.Replace('/','\').IndexOf($targetServerPath, [StringComparison]::OrdinalIgnoreCase) -ge 0
+      } |
+      Select-Object -ExpandProperty ProcessId
+  )
+} catch {
+  $previousMcpProcessScan = 'unavailable'
+  Write-Warning "No se pudo comprobar si una instancia anterior de MCP sigue activa: $($_.Exception.Message)"
+}
 $chatgptFull = [IO.Path]::GetFullPath($chatgptRoot).TrimEnd('\')
 if ($sourceRoot.StartsWith($chatgptFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
   throw 'La fuente esta dentro de ChatGPT. Usa C:\Downloads\mcp-r-source.'
@@ -277,6 +294,11 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
     source = $sourceRoot
     target = $targetRoot
     config = (Join-Path $targetRoot 'codex-mcp-r.toml')
+    activation_confirmation_required = $true
+    activation_expected_version = $manifest.version
+    previous_mcp_process_detected = ($previousMcpProcessIds.Count -gt 0)
+    previous_mcp_process_ids = @($previousMcpProcessIds)
+    previous_mcp_process_scan = $previousMcpProcessScan
     updated_at = (Get-Date).ToString('o')
   }
   $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stageRuntimeDir 'install-state.json') -Encoding utf8
@@ -336,8 +358,21 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
   if ($LASTEXITCODE -ne 0) { throw 'El diagnostico de la instalacion final fallo.' }
 
   Write-Host 'Instalacion promovida, conectada y verificada.' -ForegroundColor Green
+  Write-Host "Version instalada: $($manifest.version)" -ForegroundColor Green
   Write-Host "Configuracion: $($codexResult.path)" -ForegroundColor Green
-  Write-Host 'Para cargar el MCP, confirma la recarga del servidor r en Codex > Configuración > Servidores MCP > Restart.' -ForegroundColor Green
+  if ($previousMcpProcessIds.Count -gt 0) {
+    Write-Host "Instancias anteriores de mcp-r-local detectadas; PID(s): $($previousMcpProcessIds -join ', ')" -ForegroundColor Yellow
+  } elseif ($previousMcpProcessScan -eq 'complete') {
+    Write-Host 'No se detecto una instancia anterior de mcp-r-local en ejecucion.' -ForegroundColor Green
+  }
+  Write-Host 'El instalador no termina procesos MCP. Usa este bloque en Codex para comprobar y activar la version instalada:' -ForegroundColor Yellow
+  $activationPrompt = @"
+Usa exclusivamente el servidor MCP llamado r.
+La version instalada es $($manifest.version). Ejecuta mcp_r_local_capabilities.
+Si package_version no coincide con $($manifest.version) o activation_required es true, informa la version activa y la instalada y preguntame si autorizo que Codex termine la instancia anterior del MCP r e inicie la nueva.
+No reinicies antes de mi respuesta afirmativa. Despues, reinicia solo r desde Codex > Configuracion > Servidores MCP > Restart; no uses PowerShell/Stop-Process ni cierres toda la aplicacion. Comprueba package_version otra vez.
+"@
+  Write-Host $activationPrompt -ForegroundColor Cyan
 } catch {
   if ($retiredRoot -and (Test-Path -LiteralPath $retiredRoot) -and -not (Test-Path -LiteralPath $targetRoot)) {
     Move-Item -LiteralPath $retiredRoot -Destination $targetRoot -Force
