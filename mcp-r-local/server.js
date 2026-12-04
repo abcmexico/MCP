@@ -624,9 +624,13 @@ async function detectBestCommand(command, candidatePaths = []) {
 
 function windowsProgramRoots() {
   if (process.platform !== "win32") return [];
+  const systemDrive = process.env.SystemDrive || "C:";
   return uniqueExecutablePaths([
-    process.env.ProgramFiles || path.join(process.env.SystemDrive || "C:", "Program Files"),
-    process.env["ProgramFiles(x86)"] || path.join(process.env.SystemDrive || "C:", "Program Files (x86)")
+    process.env.ProgramW6432,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    path.join(systemDrive, "Program Files"),
+    path.join(systemDrive, "Program Files (x86)")
   ]);
 }
 
@@ -665,9 +669,10 @@ function quartoExecutableCandidates(rstudioExecutable) {
   const programRoots = windowsProgramRoots();
   const candidates = [];
 
-  for (const override of [process.env.QUARTO_EXE, process.env.QUARTO_PATH]) {
+  for (const override of [process.env.QUARTO_EXE, process.env.QUARTO_PATH, process.env.QUARTO_HOME]) {
     if (!override) continue;
-    candidates.push(/\.exe$/i.test(override) ? override : path.join(override, "quarto.exe"));
+    if (/\.exe$/i.test(override)) candidates.push(override);
+    else candidates.push(override, path.join(override, "quarto.exe"));
   }
 
   for (const root of programRoots) {
@@ -694,8 +699,41 @@ async function detectJuliaVersion() {
   return detectBestCommand("julia", await juliaExecutableCandidates());
 }
 
+async function findQuartoRegistryInstallations() {
+  if (process.platform !== "win32") return [];
+  const script = "$roots = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')\n$items = foreach ($root in $roots) {\n  if (Test-Path -LiteralPath $root) {\n    foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {\n      $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue\n      if ($entry.DisplayName -and ([string]$entry.DisplayName -match '(?i)quarto')) {\n        $exe = $null\n        $location = [string]$entry.InstallLocation\n        if ($location) {\n          if ((Split-Path $location -Leaf) -ieq 'bin') { $candidate = Join-Path $location 'quarto.exe' }\n          else { $candidate = Join-Path $location 'bin\\quarto.exe' }\n          if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate }\n        }\n        if (-not $exe -and $entry.DisplayIcon) {\n          $icon = [string]$entry.DisplayIcon -replace ',\\s*-?\\d+$',''\n          $icon = $icon.Trim([char]34)\n          if (Test-Path -LiteralPath $icon -PathType Leaf) { $exe = $icon }\n        }\n        [PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe }\n      }\n    }\n  }\n}\nif ($items) { $items | ConvertTo-Json -Compress -Depth 3 }";
+  try {
+    const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 10000 });
+    if (response.code !== 0 || !response.stdout.trim()) return [];
+    const parsed = JSON.parse(response.stdout.trim());
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(item => item && typeof item === "object");
+  } catch {
+    return [];
+  }
+}
+
 async function detectQuartoVersion(rstudioExecutable) {
-  return detectBestCommand("quarto", quartoExecutableCandidates(rstudioExecutable));
+  const registryEntries = await findQuartoRegistryInstallations();
+  const registryCandidates = registryEntries.map(item => item.executable).filter(Boolean);
+  const detected = await detectBestCommand(
+    "quarto",
+    [...quartoExecutableCandidates(rstudioExecutable), ...registryCandidates]
+  );
+  const choices = [];
+  if (detected.installed && detected.version) choices.push(detected);
+  for (const item of registryEntries) {
+    const version = parseVersion(item.version);
+    if (!version) continue;
+    choices.push({
+      installed: true,
+      version,
+      command: item.executable || null,
+      executable: item.executable || null,
+      detected_via: "Windows registry"
+    });
+  }
+  choices.sort((left, right) => compareVersions(right.version, left.version));
+  return choices[0] || detected;
 }
 
 async function detectRPackages(r) {
@@ -750,7 +788,7 @@ async function fetchOfficialJson(url) {
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "user-agent": "mcp-r-local/0.8.4", "accept": "application/json" }
+      headers: { "user-agent": "mcp-r-local/0.8.5", "accept": "application/json" }
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.json();
@@ -763,7 +801,7 @@ async function fetchOfficialPage(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.4", "accept": "text/html" } });
+    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.5", "accept": "text/html" } });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.text();
   } finally {
@@ -776,7 +814,12 @@ async function officialVersions() {
   try {
     const page = await fetchOfficialPage("https://cran.r-project.org/bin/windows/base/index.html");
     const match = page.match(/R-(\d+\.\d+\.\d+)-win\.exe/i);
-    if (match) latest.r = { version: match[1], url: "https://cran.r-project.org/bin/windows/base/R-" + match[1] + "-win.exe", source: "CRAN" };
+    if (match) latest.r = {
+      version: match[1],
+      url: "https://cran.r-project.org/bin/windows/base/R-" + match[1] + "-win.exe",
+      download_page_url: "https://cran.r-project.org/bin/windows/base/",
+      source: "CRAN"
+    };
     else latest.errors.push("No se encontro la version estable de R en CRAN.");
   } catch (error) {
     latest.errors.push("CRAN: " + formatOfficialFetchError(error));
@@ -806,6 +849,7 @@ async function officialVersions() {
         version,
         url: asset.browser_download_url,
         sha256: typeof asset.digest === "string" ? asset.digest.replace(/^sha256:/i, "") : null,
+        download_page_url: "https://quarto.org/",
         source: "Quarto GitHub Releases"
       };
     } else {
@@ -830,6 +874,7 @@ async function officialVersions() {
         version: stable,
         url: installer.url,
         sha256: installer.sha256 || null,
+        download_page_url: "https://julialang.org/downloads/",
         source: "Julia official binaries"
       };
     } else {
