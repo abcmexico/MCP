@@ -166,7 +166,7 @@ La sesión administrada de RStudio se abre con la versión más reciente de R. Q
 
 Si existen versiones anteriores, el agente debe mostrar **una sola lista** para R, RStudio, Quarto y Julia, y preguntarte cuáles retirar. La recomendación es dejar solo la más reciente. La lista señala qué desinstaladores oficiales pudo verificar.
 
-Después de que confirmes qué versiones retirar, el MCP abre una ventana visible de PowerShell y ejecuta los desinstaladores oficiales en secuencia. Verifica el editor, la firma digital, la versión y la ruta. Comprueba cada retiro antes de seguir con el siguiente. Si un desinstalador no se puede verificar o una versión sigue instalada, se detiene y conserva las demás. **Nunca borra manualmente las carpetas de los programas.** Si Windows no ofrece un desinstalador verificable para una versión, el agente te guiará a **Configuración de Windows > Aplicaciones > Aplicaciones instaladas** y no intentará retirarla automáticamente.
+Después de que confirmes qué versiones retirar, el MCP abre una ventana visible de PowerShell y ejecuta los desinstaladores oficiales en secuencia. Verifica el editor, la firma digital, la versión y la ruta. Comprueba cada retiro antes de seguir con el siguiente. Si un desinstalador no se puede verificar o una versión sigue instalada, se detiene y conserva las demás. **No borra carpetas automáticamente.** Si Windows ya no muestra una versión antigua pero sus ejecutables siguen presentes, sigue el procedimiento PowerShell de este README para R o Julia; verifica primero la versión nueva y confirma antes de retirar solo la carpeta antigua. Para RStudio y Quarto, usa únicamente Aplicaciones de Windows o un desinstalador oficial que el MCP haya verificado.
 
 ### Prueba de activación y versiones múltiples
 
@@ -184,6 +184,161 @@ Si hay versiones anteriores, muéstralas juntas, indica cuáles tienen desinstal
 ~~~
 
 Después de revisar la lista, confirma explícitamente los programas y versiones que quieres retirar. El MCP ejecutará `r_environment_cleanup` con los identificadores elegidos y comprobará `r_environment_cleanup_status` hasta que indique `complete=true` o `failed=true`.
+
+### Retirar una versión antigua que aún queda en el equipo (PowerShell)
+
+Usa estas instrucciones solo cuando **Aplicaciones de Windows ya no muestre la versión antigua**, pero el diagnóstico del MCP todavía encuentre sus archivos. Si Windows sí la muestra, usa primero **Configuración > Aplicaciones > Aplicaciones instaladas** o la herramienta de limpieza del MCP cuando informe que el desinstalador oficial está verificado.
+
+Antes de empezar:
+
+1. Anota las rutas y versiones antiguas y nuevas que mostró `r_environment_health_check`.
+2. Comprueba que la versión nueva responde con su número correcto.
+3. Guarda tu trabajo y cierra RStudio, R y Julia. El script se detiene si encuentra esos programas abiertos; no los cierra.
+4. Cambia los números de ejemplo por los de tu equipo. Los ejemplos usan las ubicaciones normales de Windows; si las rutas no coinciden, cambia `$raizR` o `$raizJulia` para que señalen la carpeta común de esas versiones. Si no puedes identificarla, detente y pide ayuda.
+5. Ejecuta solo el bloque del programa que vas a limpiar.
+
+#### Retirar una versión antigua de R
+
+Este bloque abre primero el desinstalador que viene con la versión antigua de R. Si falta, permite borrar **solo** la carpeta de esa versión después de pedir una confirmación escrita. La [FAQ oficial de R para Windows](https://cran.r-project.org/bin/windows/base/rw-FAQ.html) indica usar `unins000.exe` si R no aparece en la lista de aplicaciones y contempla borrar la carpeta de instalación como último recurso.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$versionAntigua = '4.6.1'
+$versionNueva = '4.6.2'
+$raizR = Join-Path $env:ProgramFiles 'R'
+
+if ($versionAntigua -notmatch '^\d+\.\d+\.\d+$' -or $versionNueva -notmatch '^\d+\.\d+\.\d+$') {
+  throw 'Escribe las versiones con el formato 4.6.1.'
+}
+if ([version]$versionAntigua -ge [version]$versionNueva) {
+  throw 'La versión que se conservará debe ser más reciente.'
+}
+
+$rAntiguo = Join-Path $raizR "R-$versionAntigua"
+$rNuevo = Join-Path $raizR "R-$versionNueva"
+if (-not (Test-Path -LiteralPath $rNuevo -PathType Container)) {
+  throw "No encontré la carpeta de R nuevo: $rNuevo"
+}
+if (-not (Test-Path -LiteralPath $rAntiguo -PathType Container)) {
+  throw "No encontré la carpeta de R antiguo: $rAntiguo"
+}
+
+$rscriptNuevo = @((Join-Path $rNuevo 'bin\x64\Rscript.exe'), (Join-Path $rNuevo 'bin\Rscript.exe')) |
+  Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+$rscriptAntiguo = @((Join-Path $rAntiguo 'bin\x64\Rscript.exe'), (Join-Path $rAntiguo 'bin\Rscript.exe')) |
+  Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $rscriptNuevo -or -not $rscriptAntiguo) {
+  throw 'No encontré Rscript en una de las carpetas. Revisa las rutas; no se hizo ningún cambio.'
+}
+
+$salidaNueva = (& $rscriptNuevo --version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $salidaNueva -notmatch [regex]::Escape($versionNueva)) {
+  throw "R nuevo no pasó la comprobación. No se hizo ningún cambio. Salida: $salidaNueva"
+}
+$salidaAntigua = (& $rscriptAntiguo --version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $salidaAntigua -notmatch [regex]::Escape($versionAntigua)) {
+  throw "La carpeta antigua no coincide con R $versionAntigua. No se hizo ningún cambio. Salida: $salidaAntigua"
+}
+
+$procesosR = @(Get-Process -Name 'Rgui','Rterm','R','Rscript','rsession','rstudio' -ErrorAction SilentlyContinue)
+if ($procesosR.Count -gt 0) {
+  throw 'Cierra R y RStudio normalmente y vuelve a intentarlo. El script no cierra procesos.'
+}
+
+$desinstalador = Join-Path $rAntiguo 'unins000.exe'
+if (Test-Path -LiteralPath $desinstalador -PathType Leaf) {
+  Write-Host "Se abrirá el desinstalador de R $versionAntigua. Sigue sus indicaciones."
+  Start-Process -FilePath $desinstalador -Wait
+} else {
+  Write-Warning 'No existe unins000.exe. El siguiente paso borrará solo la carpeta antigua de R.'
+  $confirmacion = Read-Host "Para borrar únicamente R $versionAntigua, escribe BORRAR R-$versionAntigua"
+  if ($confirmacion -cne "BORRAR R-$versionAntigua") {
+    throw 'Confirmación no coincidente. No se borró nada.'
+  }
+
+  $rutaEsperada = [IO.Path]::GetFullPath((Join-Path $raizR "R-$versionAntigua")).TrimEnd('\')
+  $rutaReal = (Resolve-Path -LiteralPath $rAntiguo).Path.TrimEnd('\')
+  $raizReal = [IO.Path]::GetFullPath($raizR).TrimEnd('\')
+  if ($rutaReal -ine $rutaEsperada -or [IO.Path]::GetDirectoryName($rutaReal) -ine $raizReal -or
+      (Split-Path -Leaf $rutaReal) -ine "R-$versionAntigua") {
+    throw 'La ruta no coincide exactamente con la carpeta de R antigua. No se borró nada.'
+  }
+  Remove-Item -LiteralPath $rutaReal -Recurse -Force
+}
+
+if (Test-Path -LiteralPath $rscriptAntiguo) {
+  throw "R antiguo todavía existe. Detente y revisa el resultado: $rAntiguo"
+}
+& $rscriptNuevo --version
+Write-Host "Retiro verificado. R $versionNueva permanece instalado." -ForegroundColor Green
+~~~
+
+El desinstalador de R conserva la biblioteca personal de paquetes. El bloque de último recurso elimina solo `R-<versión antigua>` dentro de `C:\Program Files\R`; no borres la biblioteca `C:\Users\<usuario>\AppData\Local\R\win-library`.
+
+#### Retirar una versión antigua de Julia
+
+Usa este bloque solo si Julia ya no aparece en **Configuración > Aplicaciones**. Verifica la versión nueva, comprueba que la antigua no está abierta y borra solo la carpeta `Julia-<versión>` seleccionada. La [guía oficial de Julia para Windows](https://julialang.org/downloads/platform/) recomienda el desinstalador de Windows; sus binarios oficiales están organizados en una carpeta propia.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$versionAntigua = '1.13.1'
+$versionNueva = '1.13.4'
+$raizJulia = Join-Path $env:LOCALAPPDATA 'Programs'
+
+if ($versionAntigua -notmatch '^\d+\.\d+\.\d+$' -or $versionNueva -notmatch '^\d+\.\d+\.\d+$') {
+  throw 'Escribe las versiones con el formato 1.13.1.'
+}
+if ([version]$versionAntigua -ge [version]$versionNueva) {
+  throw 'La versión que se conservará debe ser más reciente.'
+}
+
+$juliaAntigua = Join-Path $raizJulia "Julia-$versionAntigua"
+$juliaNueva = Join-Path $raizJulia "Julia-$versionNueva"
+$exeAntiguo = Join-Path $juliaAntigua 'bin\julia.exe'
+$exeNuevo = Join-Path $juliaNueva 'bin\julia.exe'
+if (-not (Test-Path -LiteralPath $exeNuevo -PathType Leaf)) {
+  throw "No encontré la versión nueva en $exeNuevo. No se hizo ningún cambio."
+}
+if (-not (Test-Path -LiteralPath $exeAntiguo -PathType Leaf)) {
+  throw "No encontré la versión antigua en $exeAntiguo. No se hizo ningún cambio."
+}
+
+$salidaNueva = (& $exeNuevo --version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $salidaNueva -notmatch [regex]::Escape($versionNueva)) {
+  throw "Julia nueva no pasó la comprobación. No se hizo ningún cambio. Salida: $salidaNueva"
+}
+$salidaAntigua = (& $exeAntiguo --version 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $salidaAntigua -notmatch [regex]::Escape($versionAntigua)) {
+  throw "La carpeta antigua no coincide con Julia $versionAntigua. No se hizo ningún cambio. Salida: $salidaAntigua"
+}
+if (@(Get-Process -Name 'julia' -ErrorAction SilentlyContinue).Count -gt 0) {
+  throw 'Cierra las ventanas de Julia normalmente y vuelve a intentarlo. El script no cierra procesos.'
+}
+
+$confirmacion = Read-Host "Para borrar únicamente Julia $versionAntigua, escribe BORRAR Julia-$versionAntigua"
+if ($confirmacion -cne "BORRAR Julia-$versionAntigua") {
+  throw 'Confirmación no coincidente. No se borró nada.'
+}
+
+$rutaEsperada = [IO.Path]::GetFullPath((Join-Path $raizJulia "Julia-$versionAntigua")).TrimEnd('\')
+$rutaReal = (Resolve-Path -LiteralPath $juliaAntigua).Path.TrimEnd('\')
+$raizReal = [IO.Path]::GetFullPath($raizJulia).TrimEnd('\')
+if ($rutaReal -ine $rutaEsperada -or [IO.Path]::GetDirectoryName($rutaReal) -ine $raizReal -or
+    (Split-Path -Leaf $rutaReal) -ine "Julia-$versionAntigua") {
+  throw 'La ruta no coincide exactamente con la carpeta de Julia antigua. No se borró nada.'
+}
+
+Remove-Item -LiteralPath $rutaReal -Recurse -Force
+if (Test-Path -LiteralPath $exeAntiguo) {
+  throw "Julia antigua todavía existe. Detente y revisa el resultado: $juliaAntigua"
+}
+& $exeNuevo --version
+Write-Host "Retiro verificado. Julia $versionNueva permanece instalado." -ForegroundColor Green
+~~~
+
+No borres `$env:USERPROFILE\.julia`: allí pueden estar tus paquetes, preferencias e historial. Después de borrar una carpeta antigua, si `julia` aún apunta a esa ruta, abre **Editar las variables de entorno de tu cuenta > Path** y quita solo la entrada `...\Julia-<versión antigua>\bin`; conserva la entrada de la versión nueva. Abre una nueva PowerShell y comprueba con `where.exe julia` y `julia --version`.
+
+RStudio y Quarto no tienen instrucciones para borrar carpetas manualmente. Retíralos solo desde Aplicaciones de Windows o mediante un desinstalador oficial verificado por el MCP.
 
 ## 7. Verificacion
 
