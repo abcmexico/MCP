@@ -63,6 +63,8 @@ const cleanupRequired = [
   "Get-AuthenticodeSignature",
   "Assert-NoActiveTarget",
   "Test-TrustedPublisher",
+  "Test-ContainedPath ([string]$_.executable) $targetRoot",
+  "Windows no permitió comprobar la ruta de un proceso",
   "Start-Process",
   "-Confirmed",
   "verified = $true",
