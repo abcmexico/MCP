@@ -12,7 +12,17 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.name -ne 'mcp-r-local') { throw 'El manifiesto no corresponde a mcp-r-local.' }
-if ($manifest.version -ne '0.8.1') { throw "Version no esperada: $($manifest.version)." }
+$packagePath = Join-Path $sourceRoot 'package.json'
+if (-not (Test-Path -LiteralPath $packagePath -PathType Leaf)) {
+  throw "Fuente incompleta: falta package.json en $sourceRoot"
+}
+$package = Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json
+if ($package.name -ne $manifest.name) {
+  throw 'package.json no corresponde al paquete declarado en manifest.json.'
+}
+if ([string]$package.version -ne [string]$manifest.version) {
+  throw "Version inconsistente: manifest.json=$($manifest.version); package.json=$($package.version)."
+}
 
 foreach ($name in $required) {
   if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $name) -PathType Leaf)) {
@@ -96,7 +106,7 @@ if ([StringComparer]::OrdinalIgnoreCase.Equals($sourceRoot, $targetRoot)) {
   throw 'Ejecuta Instalar.ps1 desde una fuente temporal, no desde la instalacion final.'
 }
 
-Write-Host 'MCP R Local 0.8.1 - instalacion aislada y endurecida' -ForegroundColor Cyan
+Write-Host "MCP R Local $($manifest.version) - instalacion aislada y endurecida" -ForegroundColor Cyan
 Write-Host "Fuente verificada: $sourceRoot" -ForegroundColor Green
 Write-Host "Destino final: $targetRoot" -ForegroundColor DarkGray
 Write-Host "Rscript: $rscriptPath" -ForegroundColor Green
