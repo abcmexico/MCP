@@ -59,7 +59,7 @@ const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
-  { name: "mcp-r-local", version: "0.8.0" },
+  { name: "mcp-r-local", version: "0.8.1" },
   { capabilities: { tools: {} } }
 );
 
@@ -609,13 +609,18 @@ async function detectRPackages(r) {
   }
 }
 
+function formatOfficialFetchError(error) {
+  const parts = [error?.name, error?.message, error?.cause?.code, error?.cause?.message].filter(Boolean);
+  return [...new Set(parts)].join(" | ");
+}
+
 async function fetchOfficialJson(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "user-agent": "mcp-r-local/0.8.0" }
+      headers: { "user-agent": "mcp-r-local/0.8.1", "accept": "application/json" }
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.json();
@@ -628,7 +633,7 @@ async function fetchOfficialPage(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.1", "accept": "text/html" } });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.text();
   } finally {
@@ -644,16 +649,18 @@ async function officialVersions() {
     if (match) latest.r = { version: match[1], url: "https://cran.r-project.org/bin/windows/base/R-" + match[1] + "-win.exe", source: "CRAN" };
     else latest.errors.push("No se encontro la version estable de R en CRAN.");
   } catch (error) {
-    latest.errors.push("CRAN: " + error.message);
+    latest.errors.push("CRAN: " + formatOfficialFetchError(error));
   }
   try {
     const page = await fetchOfficialPage("https://docs.posit.co/ide/user/download.html");
-    const versionMatch = page.match(/Installers for RStudio\s+(\d{4}\.\d+\.\d+)/i);
-    const urlMatch = page.match(/https:\/\/download1\.rstudio\.org\/electron\/windows\/RStudio-[^"]+\.exe/i);
-    if (versionMatch && urlMatch) latest.rstudio = { version: versionMatch[1], url: urlMatch[0], source: "Posit" };
-    else latest.errors.push("No se encontro la version estable de RStudio en Posit.");
+    const versionMatch = page.match(/Installers for RStudio\s+(\d{4}\.\d+\.\d+(?:\+\d+)?)/i);
+    const urlMatch = page.match(/https:\/\/download1\.rstudio\.org\/electron\/windows\/RStudio-(\d{4}\.\d+\.\d+)-(\d+)\.exe/i);
+    if (versionMatch && urlMatch) {
+      const version = versionMatch[1].includes("+") ? versionMatch[1] : versionMatch[1] + "+" + urlMatch[2];
+      latest.rstudio = { version, url: urlMatch[0], source: "Posit" };
+    } else latest.errors.push("No se encontro la version estable de RStudio en Posit.");
   } catch (error) {
-    latest.errors.push("Posit: " + error.message);
+    latest.errors.push("Posit: " + formatOfficialFetchError(error));
   }
   try {
     const releases = await fetchOfficialJson("https://api.github.com/repos/quarto-dev/quarto-cli/releases/latest");
@@ -670,7 +677,7 @@ async function officialVersions() {
       latest.errors.push("No se encontro el instalador MSI estable de Quarto para Windows.");
     }
   } catch (error) {
-    latest.errors.push("Quarto: " + error.message);
+    latest.errors.push("Quarto: " + formatOfficialFetchError(error));
   }
   try {
     const versions = await fetchOfficialJson("https://julialang-s3.julialang.org/bin/versions.json");
@@ -694,7 +701,7 @@ async function officialVersions() {
       latest.errors.push("No se encontro el instalador estable x64 de Julia para Windows.");
     }
   } catch (error) {
-    latest.errors.push("Julia: " + error.message);
+    latest.errors.push("Julia: " + formatOfficialFetchError(error));
   }
   try {
     const releases = await fetchOfficialJson("https://api.github.com/repos/git-for-windows/git/releases/latest");
@@ -702,7 +709,7 @@ async function officialVersions() {
     if (version) latest.git = { version, url: releases.html_url, source: "Git for Windows" };
     else latest.errors.push("No se encontro la version estable de Git for Windows.");
   } catch (error) {
-    latest.errors.push("Git: " + error.message);
+    latest.errors.push("Git: " + formatOfficialFetchError(error));
   }
   try {
     const releases = await fetchOfficialJson("https://nodejs.org/dist/index.json");
@@ -711,7 +718,7 @@ async function officialVersions() {
     if (stableLts) latest.node = { version: parseVersion(stableLts.version), lts: stableLts.lts, url: "https://nodejs.org/en/download", source: "Node.js" };
     else latest.errors.push("No se encontro una version LTS de Node.js.");
   } catch (error) {
-    latest.errors.push("Node.js: " + error.message);
+    latest.errors.push("Node.js: " + formatOfficialFetchError(error));
   }
   try {
     const npm = await fetchOfficialJson("https://registry.npmjs.org/npm/latest");
@@ -719,7 +726,7 @@ async function officialVersions() {
     if (version) latest.npm = { version, url: "https://www.npmjs.com/package/npm", source: "npm" };
     else latest.errors.push("No se encontro la version estable de npm.");
   } catch (error) {
-    latest.errors.push("npm: " + error.message);
+    latest.errors.push("npm: " + formatOfficialFetchError(error));
   }
   return latest;
 }
@@ -749,12 +756,18 @@ async function environmentStatus() {
   };
   const components = Object.fromEntries(Object.entries(local).map(([name, item]) => {
     const latestItem = latestByName[name];
+    const comparisonKnown = Boolean(item.version && latestItem?.version);
     return [name, {
       installed: item.installed,
       installed_version: item.version,
       command: item.executable || item.command,
       latest_stable: latestItem?.version || null,
-      update_available: Boolean(item.version && latestItem?.version && compareVersions(item.version, latestItem.version) < 0),
+      update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
+      version_check_status: !latestItem?.version
+        ? "official_source_unavailable"
+        : !item.version
+          ? "installed_version_unavailable"
+          : "checked",
       source: latestItem?.source || null
     }];
   }));
@@ -763,17 +776,22 @@ async function environmentStatus() {
   }
   components.node.lts_required = true;
   components.node.lts_reference = latest.node?.lts || null;
+  const environmentOk = Boolean(r.installed && rstudio.installed && quarto.installed && julia.installed && git.installed && node.installed && npm.installed && packages.missing_required.length === 0);
+  const officialVersionCheckOk = ["r", "rstudio", "quarto", "julia"].every(name => Boolean(latestByName[name]?.version));
   return {
-    ok: Boolean(r.installed && rstudio.installed && quarto.installed && julia.installed && git.installed && node.installed && npm.installed && packages.missing_required.length === 0),
+    ok: environmentOk,
+    environment_ok: environmentOk,
+    official_version_check_ok: officialVersionCheckOk,
+    official_version_check_status: officialVersionCheckOk ? "complete" : "incomplete",
     checked_at: new Date().toISOString(),
     tested_reference: testedCompatibility,
     components,
     packages,
     official_sources: latest,
     official_check_errors: latest.errors,
-    updates_available: Object.values(components).filter(item => item.update_available).map(item => item),
+    updates_available: Object.values(components).filter(item => item.update_available === true).map(item => item),
     update_supported_components: ["r", "rstudio", "quarto", "julia"],
-    requires_confirmation_for_update: Object.values(components).some(item => item.update_available)
+    requires_confirmation_for_update: Object.values(components).some(item => item.update_available === true)
   };
 }
 
@@ -824,7 +842,24 @@ async function updateEnvironment(component, confirm) {
       : ["r", "rstudio", "quarto", "julia"].includes(component)
         ? [component]
         : ["r", "rstudio"];
-  const pending = selected.filter(name => status.components[name].update_available);
+  const unverifiable = selected.filter(name =>
+    !status.components[name].installed_version || !status.components[name].latest_stable
+  );
+  if (unverifiable.length) {
+    return {
+      ok: false,
+      stage: "version_check_incomplete",
+      message: "No se puede confirmar que los componentes estén actualizados porque falta una versión instalada o la consulta oficial.",
+      components: unverifiable.map(name => ({
+        component: name,
+        installed_version: status.components[name].installed_version,
+        latest_stable: status.components[name].latest_stable,
+        update_available: null
+      })),
+      official_check_errors: status.official_check_errors
+    };
+  }
+  const pending = selected.filter(name => status.components[name].update_available === true);
   if (!pending.length) return { ok: true, stage: "up_to_date", status };
   if (pending.some(name => ["r", "rstudio"].includes(name)) && (await processState()).any_running) {
     return {
