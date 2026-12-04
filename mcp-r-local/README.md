@@ -140,9 +140,17 @@ El instalador:
 2. Conserva todos los demás MCP.
 3. Inserta o reemplaza únicamente [mcp_servers.r].
 4. Se detiene sin modificar el archivo si encuentra bloques duplicados.
-5. Informa la ruta del respaldo y pide confirmación para reiniciar solo el servidor MCP r desde Codex: Configuración > Servidores MCP > Restart.
+5. Informa la ruta del respaldo y muestra el bloque que compara la versión activa con la instalada y solicita confirmación antes de reiniciar solo r desde Codex.
 
 No necesitas abrir Notepad ni copiar manualmente el bloque.
+
+### Activar la instalación o reinstalación
+
+Al terminar, PowerShell muestra la versión instalada y un bloque para pegar en Codex. El instalador también señala si encontró procesos anteriores de mcp-r-local. No los termina.
+
+Pega ese bloque en Codex. El agente comprobará la versión que tiene cargada y la versión instalada. Si difieren, te dirá ambas y preguntará si autorizas cerrar la instancia anterior e iniciar la nueva. Solo después de tu sí debe reiniciar **r** desde **Configuración > Servidores MCP > Restart**. Esa acción de Codex termina el proceso viejo e inicia la revisión instalada. No uses Stop-Process ni cierres toda la aplicación.
+
+Después, vuelve a ejecutar `mcp_r_local_capabilities` y confirma que `package_version` coincide con la versión que mostró PowerShell. Si no coincide, no declares activa la instalación.
 
 ## 7. Verificacion
 
@@ -319,10 +327,10 @@ Solo después de mi respuesta afirmativa, ejecuta mcp_r_local_update_from_github
 
 Anota el job_id que devuelva la herramienta. Consulta mcp_r_local_update_status con ese job_id hasta que stage sea completed, failed o cancelled. No afirmes que terminó si no recibes completed. Si se abre PowerShell, indícame que elija RESPALDAR o, si decido asumir el riesgo, NO y luego CONTINUAR-SIN-RESPALDO.
 
-Cuando el estado sea completed, informa la versión instalada, el respaldo y el diagnóstico. Después pregúntame: «¿Confirmas que Codex termine el proceso actual del MCP r e inicie el actualizado para cargar la revisión recién instalada?». No termines ni reinicies el proceso anterior antes de mi respuesta. Si confirmo, usa la interfaz de Codex: abre Configuración > Servidores MCP y selecciona Restart únicamente en r. Esa acción termina el proceso anterior y Codex inicia el nuevo desde los archivos actualizados. Si no puedes controlar esa interfaz, indícame que haga ese clic; no uses PowerShell/Stop-Process ni cierres toda la aplicación. Luego, en una conversación nueva, ejecuta mcp_r_local_capabilities y confirma package_version; después ejecuta mcp_r_local_health_check y rstudio_health_check.
+Cuando el estado sea completed, informa la versión instalada, el respaldo, loaded_package_version e installed_package_version. Si activation_required es true, pregúntame: «¿Confirmas que Codex termine el proceso actual del MCP r e inicie el actualizado?». No cierres ni reinicies el proceso antes de mi respuesta. Si confirmo, reinicia únicamente r desde Configuración > Servidores MCP > Restart. Si no puedes controlar esa interfaz, indícame que haga ese clic; no uses PowerShell/Stop-Process ni cierres toda la aplicación. Luego, en una conversación nueva, ejecuta mcp_r_local_capabilities y confirma package_version; después ejecuta mcp_r_local_health_check y rstudio_health_check.
 ~~~
 
-La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. Al concluir, el proceso MCP anterior sigue activo hasta que confirmes que Codex lo termine y cargue la revisión nueva mediante Configuración > Servidores MCP > Restart en r. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
+La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. Al concluir, el estado informa la versión cargada y la instalada; el proceso MCP anterior sigue activo hasta que confirmes que Codex lo termine y cargue la revisión nueva mediante Configuración > Servidores MCP > Restart en r. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
 
 Para obtener esta herramienta en una instalación que todavía no la incluye, usa primero el procedimiento manual de [actualización desde GitHub](docs/actualizacion-desde-github.md). Después de instalar esta revisión, Codex podrá actualizar las siguientes revisiones con la herramienta.
 
