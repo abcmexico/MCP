@@ -76,7 +76,10 @@ $chatgptOptions = @(
   (Join-Path $env:USERPROFILE 'Documents\ChatGPT')
 )
 $chatgptRoot = $chatgptOptions | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
-$finalTarget = if ($chatgptRoot) { Join-Path $chatgptRoot 'MCP\mcp-r-local' } else { $null }
+if (-not $chatgptRoot) {
+  $chatgptRoot = $chatgptOptions[0]
+}
+$finalTarget = Join-Path $chatgptRoot 'MCP\mcp-r-local'
 
 $installOk = $false
 try {
