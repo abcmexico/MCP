@@ -32,6 +32,10 @@ if (-not $npm) { throw 'No se encontro npm.' }
 
 $nodeLts = (& $node.Source -p "process.release.lts || ''" 2>&1 | Out-String).Trim()
 if ([string]::IsNullOrWhiteSpace($nodeLts)) { throw 'Node.js instalado no corresponde a una version LTS.' }
+$nodeVersionText = (& $node.Source -p "process.versions.node" 2>&1 | Out-String).Trim()
+try { $nodeVersion = [version]$nodeVersionText } catch { throw "No se pudo interpretar la version de Node.js: $nodeVersionText" }
+$systemCaSupported = ($nodeVersion.Major -eq 22 -and $nodeVersion -ge [version]'22.19.0') -or ($nodeVersion.Major -ge 24 -and $nodeVersion -ge [version]'24.6.0')
+if (-not $systemCaSupported) { throw "Node.js $nodeVersionText no admite NODE_USE_SYSTEM_CA. Instala Node.js LTS 22.19.0+ o 24.6.0+." }
 
 foreach ($toolName in @('git','quarto','julia')) {
   $toolCommand = Get-Command $toolName -ErrorAction SilentlyContinue
