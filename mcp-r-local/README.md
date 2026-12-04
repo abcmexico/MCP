@@ -140,7 +140,7 @@ El instalador:
 2. Conserva todos los demás MCP.
 3. Inserta o reemplaza únicamente [mcp_servers.r].
 4. Se detiene sin modificar el archivo si encuentra bloques duplicados.
-5. Informa la ruta del respaldo y pide confirmación para reiniciar solo el servidor MCP r desde Codex: Configuración > Servidores MCP > Restart.
+5. Informa la ruta del respaldo y muestra el bloque que compara la versión activa con la instalada y solicita confirmación antes de reiniciar solo r desde Codex.
 
 No necesitas abrir Notepad ni copiar manualmente el bloque.
 
