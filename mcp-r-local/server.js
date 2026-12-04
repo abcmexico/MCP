@@ -625,8 +625,8 @@ async function detectBestCommand(command, candidatePaths = []) {
 function windowsProgramRoots() {
   if (process.platform !== "win32") return [];
   return uniqueExecutablePaths([
-    process.env.ProgramFiles || "C:\Program Files",
-    process.env["ProgramFiles(x86)"] || "C:\Program Files (x86)"
+    process.env.ProgramFiles || path.join(process.env.SystemDrive || "C:", "Program Files"),
+    process.env["ProgramFiles(x86)"] || path.join(process.env.SystemDrive || "C:", "Program Files (x86)")
   ]);
 }
 
