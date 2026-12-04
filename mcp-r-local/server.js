@@ -13,6 +13,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 const packageRoot = path.dirname(fileURLToPath(import.meta.url));
+const packageVersion = JSON.parse(fsSync.readFileSync(path.join(packageRoot, "package.json"), "utf8")).version;
 const inputRoot = path.resolve(process.env.MCP_R_LOCAL_INPUT || path.join(packageRoot, "entrada"));
 const outputRoot = path.resolve(process.env.MCP_R_LOCAL_OUTPUT || path.join(packageRoot, "salidas"));
 const runtimeRoot = path.resolve(process.env.MCP_R_LOCAL_RUNTIME || path.join(packageRoot, "runtime"));
@@ -59,7 +60,7 @@ const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
-  { name: "mcp-r-local", version: "0.8.3" },
+  { name: "mcp-r-local", version: packageVersion },
   { capabilities: { tools: {} } }
 );
 
@@ -634,12 +635,20 @@ function windowsProgramRoots() {
   ]);
 }
 
+function normalizeJuliaExecutable(value) {
+  const cleaned = String(value || "").trim();
+  if (cleaned.length >= 2 && cleaned.startsWith('"') && cleaned.endsWith('"')) return cleaned.slice(1, -1);
+  if (cleaned.length >= 2 && cleaned.startsWith("'") && cleaned.endsWith("'")) return cleaned.slice(1, -1);
+  return cleaned;
+}
+
 async function juliaExecutableCandidates() {
   if (process.platform !== "win32") return [];
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   const programRoots = windowsProgramRoots();
   const candidates = [
-    process.env.JULIA_EXE,
+    normalizeJuliaExecutable(process.env.JULIA_EXE),
+    normalizeJuliaExecutable(process.env.QUARTO_JULIA),
     path.join(localAppData, "Programs", "Juliaup", "bin", "julia.exe"),
     path.join(localAppData, "Microsoft", "WindowsApps", "julia.exe")
   ];
@@ -695,8 +704,94 @@ function quartoExecutableCandidates(rstudioExecutable) {
   return uniqueExecutablePaths(candidates);
 }
 
+async function findJuliaPathsOnPath() {
+  if (process.platform !== "win32") return [];
+  try {
+    const response = await executeProcess("where.exe", ["julia"], { timeoutMs: 5000 });
+    if (response.code !== 0) return [];
+    const paths = response.stdout.split(/\r?\n/).map(value => value.trim())
+      .filter(value => value.toLowerCase().endsWith(".exe"));
+    const existing = [];
+    for (const candidate of paths) {
+      if (await isExecutableFile(candidate)) existing.push(candidate);
+    }
+    return uniqueExecutablePaths(existing);
+  } catch {
+    return [];
+  }
+}
+
 async function detectJuliaVersion() {
-  return detectBestCommand("julia", await juliaExecutableCandidates());
+  const candidates = await juliaExecutableCandidates();
+  const pathCandidates = await findJuliaPathsOnPath();
+  const pathSet = new Set(pathCandidates.map(candidate => path.resolve(candidate).toLowerCase()));
+  const allCandidates = uniqueExecutablePaths([...pathCandidates, ...candidates]);
+  const installations = [];
+  const probeResults = [];
+
+  for (const candidate of allCandidates) {
+    const executable = path.resolve(candidate);
+    if (!(await isExecutableFile(executable))) {
+      probeResults.push({ path: executable, status: "not_found" });
+      continue;
+    }
+    const detected = await detectCommand(executable);
+    if (detected.installed && detected.version) {
+      const item = {
+        version: detected.version,
+        executable,
+        discovered_via: pathSet.has(executable.toLowerCase()) ? "PATH" : "standard_install_location"
+      };
+      installations.push(item);
+      probeResults.push({ path: executable, status: "detected", version: detected.version, discovered_via: item.discovered_via });
+    } else {
+      probeResults.push({
+        path: executable,
+        status: "version_unavailable",
+        error: detected.error || "Julia no devolvió una versión ejecutable."
+      });
+    }
+  }
+
+  installations.sort((left, right) => compareVersions(right.version, left.version));
+  const override = normalizeJuliaExecutable(process.env.QUARTO_JULIA);
+  const activeCommand = override || pathCandidates[0] || "julia";
+  const activeSource = override ? "QUARTO_JULIA" : pathCandidates.length ? "PATH" : "PATH_command_lookup";
+  const activePath = pathCandidates.find(candidate => path.resolve(candidate).toLowerCase() === path.resolve(activeCommand).toLowerCase());
+  let activeDetection = activePath
+    ? installations.find(item => path.resolve(item.executable).toLowerCase() === path.resolve(activePath).toLowerCase()) || null
+    : null;
+
+  if (!activeDetection) {
+    const detected = await detectCommand(activeCommand);
+    if (detected.installed && detected.version) {
+      activeDetection = {
+        version: detected.version,
+        executable: path.isAbsolute(activeCommand) ? path.resolve(activeCommand) : null,
+        command: detected.command,
+        discovered_via: activeSource
+      };
+    }
+  }
+
+  installations.sort((left, right) => compareVersions(right.version, left.version));
+  const highestInstalled = installations[0] || activeDetection;
+  const activeVersion = activeDetection?.version || null;
+  const activeExecutable = activeDetection?.executable || activeDetection?.command || null;
+  return {
+    installed: Boolean(highestInstalled),
+    version: highestInstalled?.version || null,
+    executable: highestInstalled?.executable || null,
+    command: highestInstalled?.executable || activeCommand,
+    raw: activeDetection?.raw || null,
+    detected_via: activeSource,
+    active_version: activeVersion,
+    active_executable: activeExecutable,
+    active_source: activeSource,
+    active_is_highest_installed: Boolean(activeVersion && highestInstalled?.version && compareVersions(activeVersion, highestInstalled.version) === 0),
+    available_installations: installations,
+    probe_results: probeResults
+  };
 }
 
 async function findQuartoRegistryInstallations() {
@@ -788,7 +883,7 @@ async function fetchOfficialJson(url) {
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "user-agent": "mcp-r-local/0.8.5", "accept": "application/json" }
+      headers: { "user-agent": `mcp-r-local/${packageVersion}`, "accept": "application/json" }
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.json();
@@ -801,7 +896,7 @@ async function fetchOfficialPage(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "mcp-r-local/0.8.5", "accept": "text/html" } });
+    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": `mcp-r-local/${packageVersion}`, "accept": "text/html" } });
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await response.text();
   } finally {
@@ -944,6 +1039,14 @@ async function environmentStatus() {
       latest_stable: latestItem?.version || null,
       official_download_url: latestItem?.download_page_url || latestItem?.url || null,
       detected_via: item.detected_via || null,
+      ...(name === "julia" ? {
+        active_version: item.active_version || null,
+        active_executable: item.active_executable || null,
+        active_source: item.active_source || null,
+        active_is_highest_installed: item.active_is_highest_installed ?? null,
+        available_installations: item.available_installations || [],
+        probe_results: item.probe_results || []
+      } : {}),
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
@@ -968,6 +1071,12 @@ async function environmentStatus() {
     checked_at: new Date().toISOString(),
     tested_reference: testedCompatibility,
     components,
+    quarto_julia_selection: {
+      executable: julia.active_executable || null,
+      version: julia.active_version || null,
+      source: julia.active_source || null,
+      environment_scope: "Proceso MCP; RStudio abierto puede haber heredado otro PATH o QUARTO_JULIA."
+    },
     packages,
     official_sources: latest,
     official_check_errors: latest.errors,
@@ -1423,6 +1532,7 @@ async function health() {
     stage: "health_check",
     server_name: "r",
     package_name: "mcp-r-local",
+    package_version: packageVersion,
     package_root: packageRoot,
     installation_ok: Object.values(files).every(Boolean),
     required_files: files,
@@ -1654,6 +1764,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       ok: true,
       server_name: "r",
       package_name: "mcp-r-local",
+      package_version: packageVersion,
       modes: ["rstudio_visible"],
       visible_console_contract: "rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)",
       tools: tools.map(tool => tool.name)
