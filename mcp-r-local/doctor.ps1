@@ -7,7 +7,7 @@ $installStatePath = Join-Path $root 'runtime\install-state.json'
 if (-not (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
   throw 'doctor.ps1 debe ejecutarse desde la instalacion final; el clon de trabajo no es una instalacion.'
 }
-$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','codex-mcp-r.toml','runtime\install-state.json')
+$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','codex-mcp-r.toml','runtime\install-state.json')
 $failures = New-Object System.Collections.Generic.List[string]
 
 foreach ($name in $required) {
