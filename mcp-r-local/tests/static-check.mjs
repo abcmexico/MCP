@@ -76,7 +76,13 @@ const cleanupRequired = [
   "Start-Process",
   "-Confirmed",
   "verified = $true",
-  "failed = $true"
+  "failed = $true",
+  "Assert-VerifiedFolderTarget",
+  "Remove-VerifiedVersionFolder",
+  "BORRAR $componentUpper",
+  "reparsePoints",
+  "Remove-Item -LiteralPath $paths.old_root -Recurse -Force",
+  "latest_install_root"
 ];
 const runtimeToolsRequired = [
   "Get-McpRuntimeToolCandidates",
@@ -93,19 +99,18 @@ const updaterRequestRequired = ["loaded_package_version: packageVersion"];
 const missing = [
   ...["packageActivationState", "activation_status", "buildVersionInventory"].filter(item => !versionUtilsSource.includes(item)),
   ...serverRequired.filter(item => !server.includes(item)),
-  ...cleanupRequired.filter(item => !cleanupScript.includes(item)),
+  ...cleanupRequired.filter(item => !(cleanupScript + server).includes(item)),
   ...runtimeToolsRequired.filter(item => !runtimeTools.includes(item)),
   ...updateStatusRequired.filter(item => !updater.includes(item)),
   ...updaterRequestRequired.filter(item => !server.includes(item)),
   ...["runtime-tool-utils.ps1", "Resolve-McpRuntimeTool"].filter(item => !installer.includes(item)),
   ...["runtime-tool-utils.ps1", "Resolve-McpRuntimeTool"].filter(item => !doctor.includes(item)),
-  ...(cleanupScript.match(/\bRemove-Item\b/gi) ? ["El proceso de retiro no debe borrar carpetas manualmente"] : []),
   ...['NODE_USE_SYSTEM_CA = "1"', "22.19.0+", "24.6.0+"].filter(item => !installer.includes(item)),
   ...bridgeRequired.filter(item => !bridge.includes(item)),
   ...["@modelcontextprotocol/inspector", "--cli", "tools/list", "No ejecuta herramientas R"].filter(item => !inspector.includes(item))
 ];
 if (packageJson.version !== manifest.version) missing.push("La versión de package.json no coincide con manifest.json");
-if (packageJson.version !== "0.8.13") missing.push("La versión objetivo esperada es 0.8.13");
+if (packageJson.version !== "0.8.14") missing.push("La versión objetivo esperada es 0.8.14");
 if (!manifest.required_files.includes("cleanup-older-versions.ps1")) missing.push("El manifiesto debe incluir el script de retiro verificado");
 if (!manifest.required_files.includes("runtime-tool-utils.ps1")) missing.push("El manifiesto debe incluir el detector de rutas runtime");
 if (missing.length) {
