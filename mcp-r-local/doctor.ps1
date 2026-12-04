@@ -92,7 +92,7 @@ if (Test-Path -LiteralPath $config -PathType Leaf) {
   $configText = Get-Content -LiteralPath $config -Raw
   $blockCount = [regex]::Matches($configText, '(?m)^\[mcp_servers\.r\]\s*$').Count
   if ($blockCount -ne 1) { $failures.Add('codex-mcp-r.toml no contiene exactamente un bloque [mcp_servers.r]') }
-  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
+  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT', 'NODE_USE_SYSTEM_CA = "1"')) {
     if (-not $configText.Contains($requiredText)) { $failures.Add("Falta en codex-mcp-r.toml: $requiredText") }
   }
   Test-McpServerPath -Text $configText -Label 'codex-mcp-r.toml'
@@ -143,7 +143,7 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
   $userConfigText = Get-Content -LiteralPath $codexConfig -Raw
   $userBlockCount = [regex]::Matches($userConfigText, "(?m)^\s*\[mcp_servers\.r\]\s*(?:#.*)?$").Count
   if ($userBlockCount -ne 1) { $failures.Add('config.toml no contiene exactamente un bloque [mcp_servers.r]') }
-  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
+  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT', 'NODE_USE_SYSTEM_CA = "1"')) {
     if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
   }
   Test-McpServerPath -Text $userConfigText -Label 'config.toml'
