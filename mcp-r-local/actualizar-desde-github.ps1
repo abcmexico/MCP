@@ -123,15 +123,19 @@ try {
   & (Join-Path $expectedRoot 'doctor.ps1')
   if ($LASTEXITCODE -ne 0) { throw "doctor.ps1 terminó con código $LASTEXITCODE." }
 
-  Set-UpdateState -Stage 'completed' -Message 'Actualización instalada y diagnóstico correcto. Reinicia Codex Desktop para cargar esta revisión.' -Extra @{
+  Set-UpdateState -Stage 'completed' -Message 'Actualización instalada y diagnóstico correcto. Pide confirmación para reiniciar solo el servidor MCP r desde Configuración > Servidores MCP > Restart.' -Extra @{
     source_commit = $sourceCommit
     installed_version = [string]$installState.version
     install_root = $expectedRoot
-    restart_codex_required = $true
+    restart_mcp_server_required = $true
+    restart_mcp_server_confirmation_required = $true
+    restart_codex_required = $false
+    next_action = 'Pide confirmación al usuario. Después selecciona Restart únicamente en el servidor MCP r desde Codex > Configuración > Servidores MCP. Codex cerrará el proceso anterior e iniciará la revisión instalada.'
   }
   $jobCompleted = $true
   Write-Host 'ACTUALIZACION COMPLETADA Y VERIFICADA.' -ForegroundColor Green
-  Write-Host 'Reinicia Codex Desktop para cargar la nueva revision.' -ForegroundColor Green
+  Write-Host 'El proceso MCP anterior sigue activo hasta que confirmes la recarga.' -ForegroundColor Yellow
+  Write-Host 'Después de tu confirmación, en Codex selecciona Configuración > Servidores MCP > Restart para r.' -ForegroundColor Green
 } catch {
   $message = $_.Exception.Message
   $stage = if ($message -like 'Cancelado:*') { 'cancelled' } else { 'failed' }
