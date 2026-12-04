@@ -398,7 +398,7 @@ async function startMcpGithubUpdate(repositoryUrl, confirm) {
       updated_at: new Date().toISOString()
     });
 
-    const launcher = "$s=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_SCRIPT'); $j=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_JOB'); if (-not (Test-Path -LiteralPath $s -PathType Leaf)) { throw 'No se encontro el actualizador temporal.' }; $a='-NoLogo -NoExit -ExecutionPolicy Bypass -File "'+$s+'" -JobId '+$j; $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WorkingDirectory (Split-Path -Parent $s) -WindowStyle Normal -PassThru; Write-Output $p.Id";
+    const launcher = "$s=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_SCRIPT'); $j=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_JOB'); if (-not (Test-Path -LiteralPath $s -PathType Leaf)) { throw 'No se encontro el actualizador temporal.' }; $a='-NoLogo -NoExit -ExecutionPolicy Bypass -File \"'+$s+'\" -JobId '+$j; $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WorkingDirectory (Split-Path -Parent $s) -WindowStyle Normal -PassThru; Write-Output $p.Id";
     const launched = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", launcher], {
       timeoutMs: 20000,
       env: { MCP_R_LOCAL_UPDATE_SCRIPT: helperScript, MCP_R_LOCAL_UPDATE_JOB: jobId }
