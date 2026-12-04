@@ -304,7 +304,7 @@ env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MC
 
   Write-Host 'Instalacion promovida, conectada y verificada.' -ForegroundColor Green
   Write-Host "Configuracion: $($codexResult.path)" -ForegroundColor Green
-  Write-Host 'Reinicia Codex Desktop para cargar el MCP actualizado.' -ForegroundColor Green
+  Write-Host 'Para cargar el MCP, confirma la recarga del servidor r en Codex > Configuración > Servidores MCP > Restart.' -ForegroundColor Green
 } catch {
   if ($retiredRoot -and (Test-Path -LiteralPath $retiredRoot) -and -not (Test-Path -LiteralPath $targetRoot)) {
     Move-Item -LiteralPath $retiredRoot -Destination $targetRoot -Force
