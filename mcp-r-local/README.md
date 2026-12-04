@@ -202,7 +202,7 @@ En una conversación nueva de Codex, comprueba primero qué servidor está conec
 Usa exclusivamente el servidor MCP llamado r.
 Ejecuta mcp_r_local_capabilities.
 Confirma que la respuesta indique server_name="r", package_name="mcp-r-local"
-y que tools incluya r_environment_health_check.
+y que tools incluya r_environment_health_check. Muestra también package_version.
 Solo si aparece esa herramienta, ejecútala y presenta una tabla con:
 Componente, versión instalada, última versión estable oficial, actualización
 disponible y enlace oficial de descarga/actualización.
@@ -215,7 +215,7 @@ No uses official_download_url cuando apunte directamente a un archivo .exe,
 .msi o .zip. Conserva estas páginas oficiales aunque la consulta de versiones
 falle. Si no se detecta una versión instalada, escribe “No detectable”. Si no
 se pudo consultar la versión estable oficial, escribe “No disponible”. Si
-update_available es null, escribe “Desconocido”, no “No”. No descargues, abras
+update_available es null, escribe “Desconocido”, no “No”. Para Julia, muestra además active_version, active_executable, active_source y available_installations; explica qué ruta usa Quarto. No descargues, abras
 ni instales nada; solo muestra el diagnóstico y las páginas oficiales.
 ~~~
 
@@ -395,6 +395,7 @@ El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola v
 - Si falta Quarto, Julia o Git, instala el requisito y vuelve a ejecutar el diagnóstico.
 - Si Quarto no aparece, la detección también consulta las ubicaciones estándar y el registro del instalador de Windows; el enlace de la tabla lleva a la página oficial de Quarto.
 - Si acabas de actualizar Quarto o Julia, vuelve a ejecutar `r_environment_health_check`: el MCP comprueba también las carpetas estándar de instalación aunque la sesión de Codex conserve un `PATH` anterior.
+- Para Julia, `available_installations` lista las copias detectadas; `active_version` y `active_executable` indican la versión que Quarto resuelve mediante `QUARTO_JULIA` o `PATH`. Si no coinciden, configura `QUARTO_JULIA` con la ruta completa de la versión deseada o corrige el orden de `PATH`, y vuelve a abrir RStudio para que herede el entorno actualizado. El diagnóstico observa el entorno del proceso MCP; una sesión de RStudio ya abierta puede tener otro entorno.
 - Si faltan paquetes R, ejecuta Instalar.ps1 para reconstruir la biblioteca privada del MCP.
 - Si el Inspector falla, revisa Node.js y npx; la validación es opcional y no invalida por sí sola la instalación del MCP.
 - Conserva la ventana de PowerShell y el mensaje completo de cualquier error.
