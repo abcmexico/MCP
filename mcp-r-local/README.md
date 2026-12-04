@@ -493,11 +493,17 @@ Después, lee la salida de \`doctor.ps1\`. **No copies ni ejecutes los mensajes 
 > Paquetes R requeridos: jsonlite, later, rstudioapi, devtools, roxygen2  
 > Estado: correcto  
 > La conexion de Codex fue actualizada automaticamente con [mcp_servers.r].  
-> MCP Inspector: disponible. ¿Quieres que Codex lo ejecute para comprobar la conexión?
+> MCP Inspector: disponible. ¿Quieres que Codex lo ejecute? Si quieres hacerlo tú, usa .\validar-inspector.ps1.
 
 La ruta y la versión del SDK pueden variar. El diagnóstico también comprueba Node.js LTS, npm, Git, Quarto, Julia, R/Rscript, RStudio, los paquetes R requeridos, las dependencias Node, la configuración de Codex y el estado de instalación. Si falta un requisito obligatorio, aparecerá `Estado: incompleto` con el elemento que falta; detente y conserva ese mensaje.
 
-La pregunta de MCP Inspector no ejecuta nada desde PowerShell. Responde en Codex. El agente debe esperar tu respuesta y no mostrarte comandos para que los pegues. Si confirmas, ejecutará la comprobación de conexión; esta solo hace `initialize/tools/list`, no ejecuta herramientas R ni abre RStudio. Si no la quieres, el agente continúa sin Inspector.
+La pregunta de MCP Inspector no ejecuta nada por sí sola. Si quieres que Codex lo ejecute, confírmalo en la conversación; el agente debe esperar tu respuesta antes de iniciar la comprobación. Si prefieres ejecutarlo tú, desde la carpeta de instalación final pega:
+
+~~~powershell
+.\validar-inspector.ps1
+~~~
+
+La validación solo hace `initialize/tools/list`: no ejecuta herramientas R ni abre RStudio. Si no quieres usar Inspector, continúa con el resto del diagnóstico sin ejecutarlo.
 
 `jsonlite`, `later`, `rstudioapi`, `devtools` y `roxygen2` son requisitos del paquete y se instalan en su biblioteca R privada. La verificación debe incluirlos; si falta alguno, aparecerá `Estado: incompleto`.
 
@@ -722,7 +728,7 @@ El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola v
 - Para R, el diagnóstico busca todas las instalaciones en `Program Files\R`, `R_HOME`, `RSCRIPT` y `PATH`; `installed_version` y `available_installations` muestran la versión más nueva encontrada, mientras `active_version` y `active_executable` identifican la que usa el MCP. El diagnóstico no cambia esa selección activa. Si reinstalas el MCP después de instalar una versión nueva, `Instalar.ps1` elige la R más reciente que encuentre.
 - Para Julia, `available_installations` lista las copias detectadas; `active_version` y `active_executable` indican la versión que Quarto resuelve mediante `QUARTO_JULIA` o `PATH`. Si no coinciden, configura `QUARTO_JULIA` con la ruta completa de la versión deseada o corrige el orden de `PATH`, y vuelve a abrir RStudio para que herede el entorno actualizado. El diagnóstico observa el entorno del proceso MCP; una sesión de RStudio ya abierta puede tener otro entorno.
 - Si faltan paquetes R, ejecuta Instalar.ps1 para reconstruir la biblioteca privada del MCP.
-- MCP Inspector solo se ejecuta después de que Codex pregunte y tú confirmes. Si confirmas y la validación falla, revisa Node.js y npx; la prueba de conexión no ejecuta herramientas R ni invalida por sí sola la instalación del MCP.
+- MCP Inspector solo se ejecuta después de que Codex pregunte y tú confirmes. También puedes ejecutarlo manualmente desde la carpeta final con `.\validar-inspector.ps1`. Si la validación falla, revisa Node.js y npx; la prueba de conexión no ejecuta herramientas R ni invalida por sí sola la instalación del MCP.
 - Conserva la ventana de PowerShell y el mensaje completo de cualquier error.
 
 ## Seguridad y licencia
