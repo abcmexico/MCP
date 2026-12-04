@@ -8,7 +8,7 @@ En una conversación nueva o existente de Codex, pega el bloque indicado en la s
 
 La actualización se realiza en una ventana PowerShell visible e independiente. Codex puede permanecer abierto; cierra RStudio y guarda tus proyectos antes de iniciar. En la ventana visible, el instalador te pedirá elegir RESPALDAR o NO y CONTINUAR-SIN-RESPALDO. El proceso conserva los archivos de entrada y salida y reinstala el CSV estándar desde el repositorio.
 
-Codex consulta el estado usando el job_id y solo informa éxito cuando la herramienta devuelve stage completed. Al terminar, presenta la ruta del respaldo y la versión instalada y pide una segunda confirmación para que Codex termine el proceso MCP r actual e inicie el actualizado. En Codex Desktop, abre Configuración > Servidores MCP y selecciona Restart en r; Codex termina el proceso anterior e inicia la revisión nueva. No se requiere cerrar toda la aplicación. Después verifica package_version en una conversación nueva.
+Codex consulta el estado usando el job_id y solo informa éxito cuando la herramienta devuelve stage completed. Al terminar, presenta la ruta del respaldo y compara loaded_package_version con installed_package_version. Si activation_required es true, pide una segunda confirmación para que Codex termine el proceso MCP r actual e inicie el actualizado. En Codex Desktop, abre Configuración > Servidores MCP y selecciona Restart en r; Codex termina el proceso anterior e inicia la revisión nueva. No se requiere cerrar toda la aplicación. Después verifica package_version en una conversación nueva.
 
 ## Primera actualización o alternativa manual
 
@@ -56,12 +56,13 @@ El instalador prepara dependencias y archivos en una carpeta aislada, preserva e
 
 ### 3. Recarga el servidor MCP y confirma
 
-Cuando la instalación termine, en Codex Desktop abre Configuración > Servidores MCP y selecciona Restart en r. Esta acción termina la instancia anterior y lanza el servidor desde los archivos recién instalados. Después, en una conversación nueva solicita:
+Cuando la instalación termine, copia en una conversación de Codex el bloque de activación que mostró PowerShell. El agente compara la versión activa con la recién instalada y, si la activa es anterior, te pregunta antes de cerrar el proceso viejo. Solo después de tu sí debe reiniciar r desde Configuración > Servidores MCP > Restart. Después, en una conversación nueva solicita:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Ejecuta mcp_r_local_health_check y después rstudio_health_check.
-Confirma la versión y la ruta local; informa si bridge_active es true.
+Ejecuta mcp_r_local_capabilities y confirma package_version.
+Después ejecuta mcp_r_local_health_check y rstudio_health_check.
+Confirma la ruta local e informa si bridge_active es true.
 ~~~
 
 No declares exitosa la prueba funcional hasta que RStudio esté visible y el puente esté activo. Para validar el análisis, usa la prueba del CSV estándar del README.
