@@ -659,20 +659,33 @@ async function detectRVersion() {
   const activeExecutable = await findRscript();
   const { candidates, activeSource } = await findRInstallationCandidates(activeExecutable);
   const detections = [];
+  const probeResults = [];
   const seen = new Set();
 
   for (const candidate of candidates) {
     const key = path.resolve(candidate.executable).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    if (candidate.executable !== activeExecutable && !(await isExecutableFile(candidate.executable))) continue;
+    if (candidate.executable !== activeExecutable && !(await isExecutableFile(candidate.executable))) {
+      probeResults.push({ executable: candidate.executable, status: "not_found", detected_via: candidate.detected_via });
+      continue;
+    }
     const detected = await detectCommand(candidate.executable);
-    if (detected.installed) {
+    if (detected.installed && detected.version) {
       detections.push({
         ...detected,
         executable: candidate.executable,
         detected_via: candidate.detected_via,
         is_active: sameRExecutable(candidate.executable, activeExecutable)
+      });
+      probeResults.push({ executable: candidate.executable, status: "verified", version: detected.version, detected_via: candidate.detected_via });
+    } else {
+      probeResults.push({
+        executable: candidate.executable,
+        status: detected.installed ? "version_unavailable" : "not_executable",
+        version: detected.version || null,
+        detected_via: candidate.detected_via,
+        error: detected.error || null
       });
     }
   }
@@ -690,7 +703,8 @@ async function detectRVersion() {
     active_source: active?.detected_via || activeSource,
     active_is_highest_installed,
     available_installations,
-    ...(detections.length === 0 ? { error: "No se detectó un Rscript ejecutable en RSCRIPT, R_HOME, PATH ni las ubicaciones estándar de Windows." } : {})
+    probe_results: probeResults,
+    ...(detections.length === 0 ? { error: "No se detectó un Rscript ejecutable con versión verificable en RSCRIPT, R_HOME, PATH ni las ubicaciones estándar de Windows." } : {})
   };
 }
 async function detectRStudioVersion(executable) {
@@ -718,7 +732,7 @@ async function findRStudioRegistryInstallations() {
     "$items = foreach ($root in $roots) { if (Test-Path -LiteralPath $root) { foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) { $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue; if ($entry.DisplayName -and ([string]$entry.DisplayName -match '(?i)RStudio|Posit Desktop')) {",
     "$exe = $null; $location = [string]$entry.InstallLocation; if ($location) { foreach ($candidate in @((Join-Path $location 'bin\\rstudio.exe'),(Join-Path $location 'rstudio.exe'))) { if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate; break } } }",
     "if (-not $exe -and $entry.DisplayIcon) { $icon = [string]$entry.DisplayIcon -replace ',\\s*-?\\d+$',''; $icon = $icon.Trim([char]34); if (Test-Path -LiteralPath $icon -PathType Leaf) { $exe = $icon } }",
-    "[PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe; display_name = [string]$entry.DisplayName }",
+    "[PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe; display_name = [string]$entry.DisplayName; registry_key = [string]$key.Name }",
     "} } } }; if ($items) { $items | ConvertTo-Json -Compress -Depth 3 }"
   ].join("\n");
   try {
@@ -744,8 +758,12 @@ async function detectRStudioInstallations() {
   for (const item of registryEntries) addCandidate(item.executable, "Windows registry");
 
   const installations = [];
+  const probeResults = [];
   for (const candidate of candidates.values()) {
-    if (!(await isExecutableFile(candidate.executable))) continue;
+    if (!(await isExecutableFile(candidate.executable))) {
+      probeResults.push({ executable: candidate.executable, status: "not_found", detected_via: candidate.detected_via });
+      continue;
+    }
     const detected = await detectRStudioVersion(candidate.executable);
     if (detected.version) {
       installations.push({
@@ -753,21 +771,28 @@ async function detectRStudioInstallations() {
         executable: candidate.executable,
         detected_via: candidate.detected_via
       });
-    }
-  }
-  for (const item of registryEntries) {
-    const version = parseVersion(item.version);
-    if (version && !installations.some(existing =>
-      existing.version === version &&
-      (!item.executable || path.resolve(existing.executable).toLowerCase() === path.resolve(item.executable).toLowerCase())
-    )) {
-      installations.push({
-        version,
-        executable: item.executable || null,
-        detected_via: "Windows registry"
+      probeResults.push({ executable: candidate.executable, status: "verified", version: detected.version, detected_via: candidate.detected_via });
+    } else {
+      probeResults.push({
+        executable: candidate.executable,
+        status: "version_unavailable",
+        version: null,
+        detected_via: candidate.detected_via,
+        error: detected.error || null
       });
     }
   }
+  const unverifiedRegistryEntries = registryEntries
+    .filter(item => !installations.some(existing => item.executable
+      ? sameRExecutable(existing.executable, item.executable)
+      : parseVersion(existing.version) === parseVersion(item.version)))
+    .map(item => ({
+      display_name: item.display_name || null,
+      registry_version: parseVersion(item.version),
+      executable: item.executable || null,
+      registry_key: item.registry_key || null,
+      status: item.executable ? "executable_not_verified" : "executable_missing"
+    }));
   const inventory = buildVersionInventory(installations, process.platform);
   const selected = inventory.available_installations[0] || null;
   return {
@@ -776,7 +801,9 @@ async function detectRStudioInstallations() {
     executable: selected?.executable || null,
     command: selected?.executable || null,
     detected_via: selected?.detected_via || null,
-    available_installations: inventory.available_installations
+    available_installations: inventory.available_installations,
+    probe_results: probeResults,
+    unverified_registry_entries: unverifiedRegistryEntries
   };
 }
 
@@ -1041,7 +1068,7 @@ async function detectJuliaVersion() {
 
 async function findQuartoRegistryInstallations() {
   if (process.platform !== "win32") return [];
-  const script = "$roots = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')\n$items = foreach ($root in $roots) {\n  if (Test-Path -LiteralPath $root) {\n    foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {\n      $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue\n      if ($entry.DisplayName -and ([string]$entry.DisplayName -match '(?i)quarto')) {\n        $exe = $null\n        $location = [string]$entry.InstallLocation\n        if ($location) {\n          if ((Split-Path $location -Leaf) -ieq 'bin') { $candidate = Join-Path $location 'quarto.exe' }\n          else { $candidate = Join-Path $location 'bin\\quarto.exe' }\n          if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate }\n        }\n        if (-not $exe -and $entry.DisplayIcon) {\n          $icon = [string]$entry.DisplayIcon -replace ',\\s*-?\\d+$',''\n          $icon = $icon.Trim([char]34)\n          if (Test-Path -LiteralPath $icon -PathType Leaf) { $exe = $icon }\n        }\n        [PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe }\n      }\n    }\n  }\n}\nif ($items) { $items | ConvertTo-Json -Compress -Depth 3 }";
+  const script = "$roots = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')\n$items = foreach ($root in $roots) {\n  if (Test-Path -LiteralPath $root) {\n    foreach ($key in (Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {\n      $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue\n      if ($entry.DisplayName -and ([string]$entry.DisplayName -match '(?i)quarto')) {\n        $exe = $null\n        $location = [string]$entry.InstallLocation\n        if ($location) {\n          if ((Split-Path $location -Leaf) -ieq 'bin') { $candidate = Join-Path $location 'quarto.exe' }\n          else { $candidate = Join-Path $location 'bin\\quarto.exe' }\n          if (Test-Path -LiteralPath $candidate -PathType Leaf) { $exe = $candidate }\n        }\n        if (-not $exe -and $entry.DisplayIcon) {\n          $icon = [string]$entry.DisplayIcon -replace ',\\s*-?\\d+$',''\n          $icon = $icon.Trim([char]34)\n          if (Test-Path -LiteralPath $icon -PathType Leaf) { $exe = $icon }\n        }\n        [PSCustomObject]@{ version = [string]$entry.DisplayVersion; executable = [string]$exe; display_name = [string]$entry.DisplayName; registry_key = [string]$key.Name }\n      }\n    }\n  }\n}\nif ($items) { $items | ConvertTo-Json -Compress -Depth 3 }";
   try {
     const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 10000 });
     if (response.code !== 0 || !response.stdout.trim()) return [];
@@ -1061,29 +1088,33 @@ async function detectQuartoVersion(rstudioExecutable) {
     [...quartoExecutableCandidates(rstudioExecutable), ...registryCandidates],
     pathCandidates
   );
-  const inventory = buildVersionInventory([
-    ...(detected.available_installations || []),
-    ...registryEntries.map(item => ({
-      version: parseVersion(item.version),
+  const verifiedInstallations = detected.available_installations || [];
+  const unverifiedRegistryEntries = registryEntries
+    .filter(item => !verifiedInstallations.some(existing => item.executable
+      ? sameRExecutable(existing.executable, item.executable)
+      : parseVersion(existing.version) === parseVersion(item.version)))
+    .map(item => ({
+      registry_version: parseVersion(item.version),
       executable: item.executable || null,
-      detected_via: "Windows registry"
-    }))
-  ], process.platform);
-  const selected = inventory.available_installations[0] || null;
+      status: item.executable ? "executable_not_verified" : "executable_missing"
+    }));
+  const selected = verifiedInstallations[0] || null;
+  const verifiedCommand = Boolean(detected.installed && detected.version);
   return {
     ...detected,
-    installed: Boolean(selected || detected.installed),
-    version: selected?.version || detected.version || null,
-    executable: selected?.executable || detected.executable || null,
-    command: selected?.executable || detected.command || "quarto",
-    detected_via: selected?.detected_via || detected.detected_via || null,
+    installed: Boolean(selected || verifiedCommand),
+    version: selected?.version || (verifiedCommand ? detected.version : null),
+    executable: selected?.executable || (verifiedCommand ? detected.executable || null : null),
+    command: selected?.executable || (verifiedCommand ? detected.command : null),
+    detected_via: selected?.detected_via || (verifiedCommand ? detected.detected_via : null),
     active_version: detected.active_version || null,
     active_executable: detected.active_executable || null,
     active_source: detected.active_source || null,
     active_is_highest_installed: Boolean(
       detected.active_version && selected?.version && compareVersions(detected.active_version, selected.version) === 0
     ),
-    available_installations: inventory.available_installations
+    available_installations: verifiedInstallations,
+    unverified_registry_entries: unverifiedRegistryEntries
   };
 }
 
@@ -1578,14 +1609,15 @@ async function environmentStatus(options = {}) {
       cleanup_next_action: inventory.cleanup_recommended
         ? "Usa la versión instalada más reciente. Presenta todas las anteriores juntas y pregunta cuáles retirar. Solo después de confirmación explícita usa r_environment_cleanup; nunca borres carpetas manualmente."
         : null,
-      ...(name === "julia" ? { probe_results: item.probe_results || [] } : {}),
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
         : !item.version
           ? "installed_version_unavailable"
           : "checked",
-      source: latestItem?.source || null
+      source: latestItem?.source || null,
+      ...(Array.isArray(item.probe_results) ? { probe_results: item.probe_results } : {}),
+      ...(Array.isArray(item.unverified_registry_entries) ? { unverified_registry_entries: item.unverified_registry_entries } : {})
     }];
   }));
   const managedEnv = managedRuntimeEnvironment(process.env, {

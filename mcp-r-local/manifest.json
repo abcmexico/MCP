@@ -1,6 +1,6 @@
 {
   "name": "mcp-r-local",
-  "version": "0.8.12",
+  "version": "0.8.13",
   "required_files": [
     "package.json",
     "package-lock.json",
