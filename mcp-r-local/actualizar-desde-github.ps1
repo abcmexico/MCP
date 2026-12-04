@@ -12,6 +12,12 @@ $statePath = Join-Path $stateRoot ($JobId.ToLowerInvariant() + '.json')
 $lockPath = Join-Path $stateRoot 'active-update.json'
 $requestPath = Join-Path $PSScriptRoot 'update-request.json'
 $cloneRoot = Join-Path $PSScriptRoot 'MCP'
+$request = $null
+$manifest = $null
+$sourceCommit = $null
+$installState = $null
+$expectedRoot = $null
+$loadedPackageVersion = $null
 
 function Set-UpdateState {
   param(
@@ -38,6 +44,7 @@ try {
     throw 'No se encontró la solicitud temporal de actualización.'
   }
   $request = Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
+  if ($request.loaded_package_version) { $loadedPackageVersion = [string]$request.loaded_package_version }
   if ($request.job_id -ne $JobId.ToLowerInvariant()) { throw 'El identificador de solicitud no coincide.' }
   if ($request.repository_url -ne 'https://github.com/abcmexico/MCP' -or $request.branch -ne 'main') {
     throw 'La solicitud no apunta al repositorio autorizado y a la rama main.'
@@ -116,8 +123,13 @@ try {
 
   Set-UpdateState -Stage 'verifying' -Message 'Ejecutando doctor.ps1 en la carpeta final.' -Extra @{
     source_commit = $sourceCommit
+    source_version = [string]$manifest.version
     installed_version = [string]$installState.version
     install_root = $expectedRoot
+    loaded_package_version = $loadedPackageVersion
+    backup_created = [bool]$installState.backup_created
+    backup_path = [string]$installState.backup_path
+    backup_choice = [string]$installState.backup_choice
   }
   Set-Location -LiteralPath $expectedRoot
   & (Join-Path $expectedRoot 'doctor.ps1')
@@ -125,8 +137,13 @@ try {
 
   Set-UpdateState -Stage 'completed' -Message 'Actualización instalada y diagnóstico correcto. Pide confirmación para que Codex termine el proceso MCP r actual e inicie el actualizado desde Configuración > Servidores MCP > Restart.' -Extra @{
     source_commit = $sourceCommit
+    source_version = [string]$manifest.version
     installed_version = [string]$installState.version
     install_root = $expectedRoot
+    loaded_package_version = $loadedPackageVersion
+    backup_created = [bool]$installState.backup_created
+    backup_path = [string]$installState.backup_path
+    backup_choice = [string]$installState.backup_choice
     restart_mcp_server_required = $true
     restart_mcp_server_confirmation_required = $true
     restart_codex_required = $false
@@ -139,8 +156,35 @@ try {
 } catch {
   $message = $_.Exception.Message
   $stage = if ($message -like 'Cancelado:*') { 'cancelled' } else { 'failed' }
+  $extra = @{
+    install_root = [string]$request.expected_install_root
+    loaded_package_version = $loadedPackageVersion
+    source_commit = [string]$sourceCommit
+    source_version = [string]$manifest.version
+    installed_version = $null
+    backup_created = $false
+    backup_path = $null
+    backup_choice = $null
+    install_promoted = $false
+  }
   try {
-    Set-UpdateState -Stage $stage -Message $message -Extra @{ install_root = [string]$request.expected_install_root }
+    $installStatePath = Join-Path ([string]$request.expected_install_root) 'runtime\install-state.json'
+    if ($manifest -and (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
+      $candidateState = Get-Content -LiteralPath $installStatePath -Raw | ConvertFrom-Json
+      $expectedRootFull = [IO.Path]::GetFullPath([string]$request.expected_install_root).TrimEnd('\')
+      $stateRootFull = [IO.Path]::GetFullPath([string]$candidateState.target).TrimEnd('\')
+      if ([string]$candidateState.version -eq [string]$manifest.version -and
+          [StringComparer]::OrdinalIgnoreCase.Equals($expectedRootFull, $stateRootFull)) {
+        $extra.installed_version = [string]$candidateState.version
+        $extra.backup_created = [bool]$candidateState.backup_created
+        $extra.backup_path = [string]$candidateState.backup_path
+        $extra.backup_choice = [string]$candidateState.backup_choice
+        $extra.install_promoted = $true
+      }
+    }
+  } catch {}
+  try {
+    Set-UpdateState -Stage $stage -Message $message -Extra $extra
   } catch {}
   Write-Host "ACTUALIZACION $($stage.ToUpperInvariant()): $message" -ForegroundColor Red
   Write-Host 'Conserva esta ventana y el mensaje. No vuelvas a ejecutar el actualizador.' -ForegroundColor Yellow
@@ -152,3 +196,4 @@ try {
 }
 Write-Host 'El estado queda registrado para que Codex pueda consultarlo.' -ForegroundColor DarkGray
 Write-Host 'Cuando hayas leído el resultado, puedes cerrar esta ventana.' -ForegroundColor DarkGray
+
