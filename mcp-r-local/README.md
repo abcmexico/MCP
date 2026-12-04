@@ -205,11 +205,18 @@ Confirma que la respuesta indique server_name="r", package_name="mcp-r-local"
 y que tools incluya r_environment_health_check.
 Solo si aparece esa herramienta, ejecútala y presenta una tabla con:
 Componente, versión instalada, última versión estable oficial, actualización
-disponible y enlace oficial de descarga/actualización. Usa el campo
-official_download_url de cada componente y conviértelo en un enlace clicable.
-Si la URL no está disponible, escribe “No disponible”. Distingue “No” de
-“Desconocido” cuando la comprobación oficial esté incompleta. No descargues,
-abras ni instales nada; solo muestra el diagnóstico y los enlaces.
+disponible y enlace oficial de descarga/actualización.
+En cada fila, usa como enlace Markdown exactamente la página oficial indicada:
+R: https://cran.r-project.org/bin/windows/base/
+RStudio: https://docs.posit.co/ide/user/download.html
+Quarto: https://quarto.org/
+Julia: https://julialang.org/downloads/
+No uses official_download_url cuando apunte directamente a un archivo .exe,
+.msi o .zip. Conserva estas páginas oficiales aunque la consulta de versiones
+falle. Si no se detecta una versión instalada, escribe “No detectable”. Si no
+se pudo consultar la versión estable oficial, escribe “No disponible”. Si
+update_available es null, escribe “Desconocido”, no “No”. No descargues, abras
+ni instales nada; solo muestra el diagnóstico y las páginas oficiales.
 ~~~
 
 La respuesta de capacidades debe incluir también `mcp_r_local_update_from_github` y `mcp_r_local_update_status`. Si falta una herramienta, Codex debe decir cuál no está publicada por el servidor activo y no afirmar que comprobó versiones ni que no hay sesiones R. La ausencia de una herramienta no demuestra que RStudio esté cerrado o que no existan sesiones. Si una consulta oficial falla, el MCP mostrará `official_version_check_status: incomplete`, el detalle técnico del error y `update_available: null`; eso significa desconocido, no que el componente esté actualizado. No declares que no hay actualizaciones cuando `latest_stable` sea `null`.
@@ -275,16 +282,22 @@ Ejecuta r_environment_health_check para R, RStudio, Quarto y Julia.
 Presenta una tabla con estas columnas:
 Componente, versión instalada, última versión estable oficial,
 actualización disponible y enlace oficial de descarga/actualización.
-Usa official_download_url como enlace clicable en cada fila.
+En la columna de enlaces, usa siempre estas páginas oficiales como enlaces
+Markdown; no uses official_download_url si apunta directamente a un instalador:
+R: https://cran.r-project.org/bin/windows/base/
+RStudio: https://docs.posit.co/ide/user/download.html
+Quarto: https://quarto.org/
+Julia: https://julialang.org/downloads/
+Incluye la página oficial aunque falle la consulta de versiones.
 Si no se detecta una versión instalada, escribe “No detectable”.
-Si no hay enlace oficial disponible, escribe “No disponible”.
-Distingue “No” de “Desconocido” cuando la consulta oficial esté incompleta.
+Si no se pudo consultar la última versión estable, escribe “No disponible”.
+Si update_available es null, escribe “Desconocido”, no “No”.
 No llames r_environment_update ni a ninguna herramienta de instalación.
 No descargues, abras ni instales nada y no me pidas confirmación para instalar.
 Limítate a mostrar la tabla y explicar cualquier comprobación incompleta.
 ~~~
 
-El enlace abre la descarga o la página oficial del componente. La comprobación no inicia instalaciones. Para actualizar, abre el enlace y sigue las instrucciones de CRAN, Posit, Quarto o Julia. El agente puede seguir ofreciendo la herramienta de actualización del MCP en un pedido aparte, si se lo solicitas expresamente en lugar de pedir solo la tabla.
+Cada enlace abre una página oficial estable con las opciones vigentes; la tabla no enlaza directamente a instaladores. En la página de Quarto, elige Get Started para llegar a las instrucciones de instalación. La comprobación no inicia instalaciones. El agente puede seguir ofreciendo la herramienta de actualización del MCP en un pedido aparte, si se lo solicitas expresamente en lugar de pedir solo la tabla.
 
 
 ## Licencia y responsabilidad
