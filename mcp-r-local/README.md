@@ -29,6 +29,8 @@ Si OneDrive utiliza Documents, se usa esa variante. El clon de trabajo queda fue
 - Julia.
 - Conexión a Internet durante la instalación de dependencias.
 
+Quarto y Julia pueden estar instalados aunque sus comandos no aparezcan en `PATH`. El instalador y el diagnóstico buscan sus ejecutables en las carpetas habituales y en el Registro de Windows; cuando hay varias copias, comprueban las versiones y seleccionan la más reciente.
+
 ## Instalación desde cero
 
 Abre una ventana nueva de PowerShell y pega el siguiente bloque completo:
@@ -359,9 +361,11 @@ Solo después de mi respuesta afirmativa, ejecuta mcp_r_local_update_from_github
 Anota el job_id que devuelva la herramienta. Consulta mcp_r_local_update_status con ese job_id hasta que stage sea completed, failed o cancelled. No afirmes que terminó si no recibes completed. Si se abre PowerShell, indícame que elija RESPALDAR o, si decido asumir el riesgo, NO y luego CONTINUAR-SIN-RESPALDO.
 
 Cuando el estado sea completed, informa la versión instalada, el respaldo, loaded_package_version e installed_package_version. Si activation_required es true, pregúntame: «¿Confirmas que Codex termine el proceso actual del MCP r e inicie el actualizado?». No cierres ni reinicies el proceso antes de mi respuesta. Si confirmo, reinicia únicamente r desde Configuración > Servidores MCP > Restart. Si no puedes controlar esa interfaz, indícame que haga ese clic; no uses PowerShell/Stop-Process ni cierres toda la aplicación. Luego, en una conversación nueva, ejecuta mcp_r_local_capabilities y confirma package_version; después ejecuta mcp_r_local_health_check y rstudio_health_check.
+
+Si el estado termina en `failed` o `cancelled`, informa también `source_version`, `installed_package_version`, `backup_created`, `backup_path` e `install_promoted`. No declares el cambio completado ni repitas la actualización automáticamente. Si `install_promoted` es `false`, la instalación final no fue reemplazada. Si es `true`, conserva el respaldo y usa el mensaje del diagnóstico para decidir el siguiente paso.
 ~~~
 
-La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. Al concluir, el estado informa la versión cargada y la instalada; el proceso MCP anterior sigue activo hasta que confirmes que Codex lo termine y cargue la revisión nueva mediante Configuración > Servidores MCP > Restart en r. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
+La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. Al concluir, el estado informa la versión cargada y la instalada, además de la ruta del respaldo; el proceso MCP anterior sigue activo hasta que confirmes que Codex lo termine y cargue la revisión nueva mediante Configuración > Servidores MCP > Restart en r. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
 
 Para obtener esta herramienta en una instalación que todavía no la incluye, usa primero el procedimiento manual de [actualización desde GitHub](docs/actualizacion-desde-github.md). Después de instalar esta revisión, Codex podrá actualizar las siguientes revisiones con la herramienta.
 
@@ -431,7 +435,9 @@ El MCP no ejecuta código R en segundo plano: el puente lo envía a la consola v
 - Si falta Node.js, npm, R o RStudio, instala el requisito y vuelve a ejecutar Instalar.ps1.
 - Si el diagnóstico indica bloques duplicados, corrige config.toml manualmente o restaura el respaldo creado por el instalador.
 - Si RStudio está visible sin puente, abre MCP-R-Local.Rproj o reinicia RStudio; el MCP no cierra esa sesión automáticamente.
-- Si falta Quarto, Julia o Git, instala el requisito y vuelve a ejecutar el diagnóstico.
+- Si falta Quarto o Julia, la instalación busca en PATH, las ubicaciones estándar y el Registro de Windows. Si el programa existe pero no aparece en esos lugares, el diagnóstico detalla el error; no copies carpetas ni edites PATH para saltarte la comprobación.
+- Git debe estar en PATH porque el actualizador lo necesita para descargar el repositorio.
+- Si una actualización termina en `failed`, consulta el mismo `job_id` hasta el estado terminal y conserva el `backup_path` si se creó. No vuelvas a iniciar la actualización hasta saber si `install_promoted` es `true` o `false`.
 - Si Quarto no aparece, la detección también consulta las ubicaciones estándar y el registro del instalador de Windows; el enlace de la tabla lleva a la página oficial de Quarto.
 - Si acabas de actualizar Quarto o Julia, vuelve a ejecutar `r_environment_health_check`: el MCP comprueba también las carpetas estándar de instalación aunque la sesión de Codex conserve un `PATH` anterior.
 - Para R, el diagnóstico busca todas las instalaciones en `Program Files\R`, `R_HOME`, `RSCRIPT` y `PATH`; `installed_version` y `available_installations` muestran la versión más nueva encontrada, mientras `active_version` y `active_executable` identifican la que usa el MCP. El diagnóstico no cambia esa selección activa. Si reinstalas el MCP después de instalar una versión nueva, `Instalar.ps1` elige la R más reciente que encuentre.
