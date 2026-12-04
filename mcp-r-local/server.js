@@ -59,7 +59,7 @@ const MAX_INPUT_FILES = 20;
 const MAX_INPUT_FILE_BYTES = 100 * 1024 * 1024;
 
 const server = new Server(
-  { name: "mcp-r-local", version: "0.8.1" },
+  { name: "mcp-r-local", version: "0.8.2" },
   { capabilities: { tools: {} } }
 );
 
@@ -108,13 +108,29 @@ const tools = [
   },
   {
     name: "r_environment_update",
-    description: "Actualiza R, RStudio, Quarto o Julia solo con confirmacion explicita.",
+    description: "Comprueba componentes seleccionados y, con una sola confirmación, abre instaladores oficiales verificables en secuencia.",
     inputSchema: {
       type: "object",
       properties: {
         component: { type: "string", enum: ["r", "rstudio", "quarto", "julia", "both", "all"] },
+        components: {
+          type: "array",
+          minItems: 1,
+          maxItems: 4,
+          uniqueItems: true,
+          items: { type: "string", enum: ["r", "rstudio", "quarto", "julia"] }
+        },
         confirm: { type: "boolean" }
       }
+    }
+  },
+  {
+    name: "r_environment_update_status",
+    description: "Consulta y verifica el avance secuencial de una actualización de R, RStudio, Quarto o Julia.",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
+      required: ["job_id"]
     }
   },
   {
@@ -824,75 +840,385 @@ async function downloadOfficialInstaller(component, source) {
   return destination;
 }
 
+const environmentComponentOrder = ["r", "rstudio", "quarto", "julia"];
+
+function normalizeEnvironmentSelection(args = {}) {
+  if (args.component !== undefined && args.components !== undefined) return { error: "Usa component para elegir uno o components para elegir varios; no ambos." };
+  let requested;
+  if (args.components !== undefined) {
+    if (!Array.isArray(args.components) || args.components.length < 1 || args.components.length > 4) return { error: "components debe contener de uno a cuatro componentes." };
+    requested = args.components;
+  } else if (args.component === undefined) requested = ["r", "rstudio"];
+  else if (args.component === "all") requested = environmentComponentOrder;
+  else if (args.component === "both") requested = ["r", "rstudio"];
+  else requested = [args.component];
+  if (requested.some(name => !environmentComponentOrder.includes(name))) return { error: "Componente no válido. Usa r, rstudio, quarto o julia." };
+  if (new Set(requested).size !== requested.length) return { error: "No repitas componentes en la selección." };
+  return { selected: environmentComponentOrder.filter(name => requested.includes(name)) };
+}
+
+function environmentUpdateJobFile(jobId) {
+  return path.join(runtimeRoot, "environment-update-" + jobId + ".json");
+}
+
+function environmentUpdateActiveFile() {
+  return path.join(runtimeRoot, "environment-update-active.json");
+}
+
+async function writeEnvironmentUpdateJob(job) {
+  await fs.mkdir(runtimeRoot, { recursive: true });
+  const file = environmentUpdateJobFile(job.job_id);
+  const temp = file + ".tmp-" + crypto.randomUUID();
+  await fs.writeFile(temp, JSON.stringify(job, null, 2), "utf8");
+  await fs.rename(temp, file);
+  const activeFile = environmentUpdateActiveFile();
+  if (job.complete || job.failed) {
+    try {
+      const active = JSON.parse(await fs.readFile(activeFile, "utf8"));
+      if (active.job_id === job.job_id) await fs.rm(activeFile, { force: true });
+    } catch {}
+  } else {
+    const activeTemp = activeFile + ".tmp-" + crypto.randomUUID();
+    await fs.writeFile(activeTemp, JSON.stringify({ job_id: job.job_id }, null, 2), "utf8");
+    await fs.rename(activeTemp, activeFile);
+  }
+}
+
+async function readEnvironmentUpdateJob(jobId) {
+  if (!/^[a-f0-9-]{36}$/i.test(String(jobId || ""))) return null;
+  try {
+    return JSON.parse(await fs.readFile(environmentUpdateJobFile(String(jobId).toLowerCase()), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function readActiveEnvironmentUpdate() {
+  try {
+    const active = JSON.parse(await fs.readFile(environmentUpdateActiveFile(), "utf8"));
+    return await readEnvironmentUpdateJob(active.job_id);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function environmentJobResult(job) {
+  return {
+    ok: !job.failed,
+    job_id: job.job_id,
+    stage: job.stage,
+    complete: job.complete === true,
+    failed: job.failed === true,
+    selected: job.selected,
+    skipped_up_to_date: job.skipped_up_to_date,
+    completed: job.completed,
+    blocked: job.blocked,
+    current: job.current,
+    remaining: job.queue.map(item => item.component),
+    error: job.error || null,
+    checked_at: job.updated_at
+  };
+}
+
 async function launchInteractiveInstaller(file, component) {
-  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; if ([Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_COMPONENT') -eq 'quarto') { Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('\"' + $p + '\"')) } else { Start-Process -FilePath $p }";
+  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; if ([Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_COMPONENT') -eq 'quarto') { $arg='\"' + $p + '\"'; $proc=Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $arg) -PassThru } else { $proc=Start-Process -FilePath $p -PassThru }; [Console]::Out.WriteLine(([string]$proc.Id) + '|' + [string]($proc.StartTime.ToUniversalTime().Ticks))";
   const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     timeoutMs: 10000,
     env: { MCP_R_LOCAL_UPDATE_TARGET: file, MCP_R_LOCAL_UPDATE_COMPONENT: component }
   });
   if (response.code !== 0) throw new Error("No se pudo abrir el instalador interactivo.");
+  const parts = response.stdout.trim().split(/\r?\n/).pop().split("|");
+  const pid = Number(parts[0]);
+  const processStartedTicks = parts[1];
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !/^\d+$/.test(processStartedTicks || "")) {
+    throw new Error("El MCP no obtuvo el identificador de proceso del instalador.");
+  }
+  return { pid, processStartedTicks };
 }
 
-async function updateEnvironment(component, confirm) {
-  const status = await environmentStatus();
-  const selected = component === "all"
-    ? ["r", "rstudio", "quarto", "julia"]
-    : component === "both"
-      ? ["r", "rstudio"]
-      : ["r", "rstudio", "quarto", "julia"].includes(component)
-        ? [component]
-        : ["r", "rstudio"];
-  const unverifiable = selected.filter(name =>
-    !status.components[name].installed_version || !status.components[name].latest_stable
-  );
-  if (unverifiable.length) {
-    return {
-      ok: false,
-      stage: "version_check_incomplete",
-      message: "No se puede confirmar que los componentes estén actualizados porque falta una versión instalada o la consulta oficial.",
-      components: unverifiable.map(name => ({
-        component: name,
-        installed_version: status.components[name].installed_version,
-        latest_stable: status.components[name].latest_stable,
-        update_available: null
-      })),
-      official_check_errors: status.official_check_errors
-    };
+async function environmentInstallerRunning(pid, processStartedTicks) {
+  const safePid = Number(pid);
+  if (!Number.isSafeInteger(safePid) || safePid <= 0 || !/^\d+$/.test(String(processStartedTicks || ""))) {
+    throw new Error("El identificador del instalador no es válido.");
   }
-  const pending = selected.filter(name => status.components[name].update_available === true);
-  if (!pending.length) return { ok: true, stage: "up_to_date", status };
-  if (pending.some(name => ["r", "rstudio"].includes(name)) && (await processState()).any_running) {
-    return {
-      ok: false,
-      stage: "close_rstudio_first",
-      requires_confirmation: true,
-      message: "Cierra RStudio antes de actualizar R o RStudio. El MCP no cerrara procesos.",
-      process_state: await processState(),
-      pending
-    };
+  const command = "$p=Get-Process -Id " + safePid + " -ErrorAction SilentlyContinue; if ($p) { [Console]::Out.WriteLine([string]($p.StartTime.ToUniversalTime().Ticks)) } else { [Console]::Out.WriteLine('exited') }";
+  const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], { timeoutMs: 10000 });
+  if (response.code !== 0) throw new Error("No se pudo consultar el proceso del instalador.");
+  return response.stdout.trim().split(/\r?\n/).pop() === String(processStartedTicks);
+}
+
+async function launchNextEnvironmentInstaller(job) {
+  if (!job.queue.length) {
+    job.current = null;
+    job.complete = true;
+    job.failed = false;
+    job.stage = job.blocked.length ? "completed_with_manual_items" : "completed";
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
   }
-  if (confirm !== true) {
-    return {
-      ok: false,
-      stage: "confirmation_required",
-      requires_confirmation: true,
-      message: "Hay actualizaciones disponibles. Confirma explicitamente antes de abrir instaladores.",
-      pending,
-      status
-    };
-  }
-  const launched = [];
-  for (const name of pending) {
-    const file = await downloadOfficialInstaller(name, status.official_sources[name]);
-    await launchInteractiveInstaller(file, name);
-    launched.push({ component: name, installer: file, interactive: true });
-  }
-  return {
-    ok: true,
-    stage: "installers_opened",
-    message: "Los instaladores oficiales de R, RStudio, Quarto o Julia se abrieron de forma interactiva. Completa sus asistentes y vuelve a ejecutar r_environment_health_check.",
-    launched
+  const next = job.queue.shift();
+  job.current = {
+    component: next.component,
+    installer: next.installer,
+    expected_version: next.expected_version,
+    pid: null,
+    process_started_ticks: null,
+    started_at: new Date().toISOString(),
+    exit_observed_at: null
   };
+  job.stage = "starting_installer";
+  job.updated_at = new Date().toISOString();
+  await writeEnvironmentUpdateJob(job);
+  try {
+    const launched = await launchInteractiveInstaller(next.installer, next.component);
+    job.current.pid = launched.pid;
+    job.current.process_started_ticks = launched.processStartedTicks;
+    job.stage = "running";
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
+  } catch (error) {
+    job.failed = true;
+    job.stage = "failed";
+    job.error = String(error.message || error);
+    job.failed_component = next.component;
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
+  }
+}
+
+async function updateEnvironment(args = {}) {
+  const selection = normalizeEnvironmentSelection(args);
+  if (selection.error) return { ok: false, stage: "invalid_selection", message: selection.error };
+  const active = await readActiveEnvironmentUpdate();
+  if (active && !active.complete && !active.failed) return {
+    ok: false,
+    stage: "update_already_running",
+    job_id: active.job_id,
+    message: "Ya existe una actualización en curso. Consulta r_environment_update_status antes de iniciar otra."
+  };
+
+  const selected = selection.selected;
+  const status = await environmentStatus();
+  const unverifiable = selected.filter(name =>
+    !status.components[name].installed_version || !status.components[name].latest_stable ||
+    status.components[name].update_available === null
+  );
+  if (unverifiable.length) return {
+    ok: false,
+    stage: "version_check_incomplete",
+    message: "No se abrirá ningún instalador porque la versión instalada o la consulta oficial no pudo verificarse para toda la selección.",
+    components: unverifiable.map(name => ({
+      component: name,
+      installed_version: status.components[name].installed_version,
+      latest_stable: status.components[name].latest_stable,
+      update_available: null
+    })),
+    official_check_errors: status.official_check_errors
+  };
+
+  const pending = selected.filter(name => status.components[name].update_available === true);
+  const skippedUpToDate = selected.filter(name => status.components[name].update_available === false);
+  if (!pending.length) return {
+    ok: true,
+    stage: "up_to_date",
+    complete: true,
+    failed: false,
+    skipped_up_to_date: skippedUpToDate,
+    status
+  };
+
+  const canVerifyInstaller = name => {
+    const source = status.official_sources[name];
+    return Boolean(source?.url && typeof source.sha256 === "string" && /^[a-f0-9]{64}$/i.test(source.sha256));
+  };
+  const verifiedCandidates = pending.filter(canVerifyInstaller);
+  const unsupported = pending.filter(name => !canVerifyInstaller(name)).map(name => ({
+    component: name,
+    reason: "La fuente oficial consultada por esta versión no proporciona SHA-256 verificable; el MCP no abrirá ese instalador."
+  }));
+  if (!verifiedCandidates.length) return {
+    ok: false,
+    stage: "no_verified_installer",
+    complete: true,
+    failed: false,
+    pending,
+    skipped_up_to_date: skippedUpToDate,
+    blocked: unsupported,
+    message: "No se abrió ningún instalador. Actualiza manualmente los componentes indicados desde su sitio oficial."
+  };
+
+  if (verifiedCandidates.some(name => ["r", "rstudio"].includes(name)) && (await processState()).any_running) return {
+    ok: false,
+    stage: "close_rstudio_first",
+    requires_confirmation: false,
+    message: "Cierra RStudio antes de actualizar R o RStudio. El MCP no cerrará procesos ni iniciará otros instaladores hasta que se cierre.",
+    process_state: await processState(),
+    pending: verifiedCandidates,
+    blocked: unsupported,
+    skipped_up_to_date: skippedUpToDate
+  };
+
+  if (args.confirm !== true) return {
+    ok: false,
+    stage: "confirmation_required",
+    requires_confirmation: true,
+    message: "Confirma una sola vez para abrir secuencialmente los instaladores oficiales verificables. Se omiten los actualizados; los instaladores sin SHA-256 se señalan para actualización manual.",
+    selected,
+    pending: verifiedCandidates,
+    blocked: unsupported,
+    skipped_up_to_date: skippedUpToDate,
+    status
+  };
+
+  const queue = [];
+  const blocked = [...unsupported];
+  for (const name of verifiedCandidates) {
+    try {
+      const installer = await downloadOfficialInstaller(name, status.official_sources[name]);
+      queue.push({
+        component: name,
+        installer,
+        expected_version: status.components[name].latest_stable
+      });
+    } catch (error) {
+      blocked.push({ component: name, reason: String(error.message || error) });
+    }
+  }
+  if (!queue.length) return {
+    ok: false,
+    stage: "no_verified_installer",
+    complete: true,
+    failed: false,
+    pending,
+    skipped_up_to_date: skippedUpToDate,
+    blocked,
+    message: "No se abrió ningún instalador porque no pudo verificarse su descarga. No se modificó ningún componente."
+  };
+
+  const job = {
+    job_id: crypto.randomUUID(),
+    selected,
+    skipped_up_to_date: skippedUpToDate,
+    completed: [],
+    blocked,
+    queue,
+    current: null,
+    stage: "preparing",
+    complete: false,
+    failed: false,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+  await writeEnvironmentUpdateJob(job);
+  return launchNextEnvironmentInstaller(job);
+}
+
+async function rEnvironmentUpdateStatus(jobId) {
+  const job = await readEnvironmentUpdateJob(String(jobId || "").toLowerCase());
+  if (!job) return { ok: false, stage: "not_found", job_id: jobId || null, complete: false, failed: false };
+  if (job.complete || job.failed) return environmentJobResult(job);
+
+  if (!job.current) {
+    const next = job.queue[0];
+    if (next && ["r", "rstudio"].includes(next.component) && (await processState()).any_running) {
+      job.stage = "waiting_for_rstudio_close";
+      job.updated_at = new Date().toISOString();
+      await writeEnvironmentUpdateJob(job);
+      return { ...environmentJobResult(job), message: "Cierra RStudio para continuar. El MCP no cerrará procesos." };
+    }
+    return launchNextEnvironmentInstaller(job);
+  }
+
+  if (!job.current.pid || !job.current.process_started_ticks) {
+    job.failed = true;
+    job.stage = "failed";
+    job.error = "El proceso del MCP se interrumpió durante la apertura del instalador. Comprueba si hay un asistente abierto antes de volver a intentarlo.";
+    job.failed_component = job.current.component;
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
+  }
+
+  let running;
+  try {
+    running = await environmentInstallerRunning(job.current.pid, job.current.process_started_ticks);
+  } catch (error) {
+    job.failed = true;
+    job.stage = "failed";
+    job.error = String(error.message || error);
+    job.failed_component = job.current.component;
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
+  }
+  if (running) {
+    job.stage = "running";
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
+  }
+
+  if (!job.current.exit_observed_at) {
+    job.current.exit_observed_at = new Date().toISOString();
+    job.stage = "verifying";
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+  }
+  let currentStatus;
+  try { currentStatus = await environmentStatus(); } catch { currentStatus = null; }
+  const componentName = job.current.component;
+  const installedVersion = currentStatus?.components?.[componentName]?.installed_version;
+  const versionVerified = Boolean(installedVersion && compareVersions(installedVersion, job.current.expected_version) >= 0);
+  if (versionVerified) {
+    job.completed.push({
+      component: componentName,
+      installed_version: installedVersion,
+      expected_version: job.current.expected_version,
+      verified_at: new Date().toISOString()
+    });
+    job.current = null;
+    job.updated_at = new Date().toISOString();
+    if (!job.queue.length) {
+      job.complete = true;
+      job.stage = job.blocked.length ? "completed_with_manual_items" : "completed";
+      await writeEnvironmentUpdateJob(job);
+      return environmentJobResult(job);
+    }
+    const next = job.queue[0];
+    if (["r", "rstudio"].includes(next.component) && (await processState()).any_running) {
+      job.stage = "waiting_for_rstudio_close";
+      await writeEnvironmentUpdateJob(job);
+      return { ...environmentJobResult(job), message: "El instalador terminó. Cierra RStudio para continuar con el siguiente." };
+    }
+    await writeEnvironmentUpdateJob(job);
+    return launchNextEnvironmentInstaller(job);
+  }
+
+  const exitTime = Date.parse(job.current.exit_observed_at);
+  if (Number.isFinite(exitTime) && Date.now() - exitTime < 90000) {
+    job.stage = "verifying";
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return {
+      ...environmentJobResult(job),
+      installed_version: installedVersion || null,
+      expected_version: job.current.expected_version,
+      message: "El instalador se cerró. El MCP está comprobando si quedó instalada la versión esperada."
+    };
+  }
+
+  job.failed = true;
+  job.stage = "failed";
+  job.error = "El instalador terminó, pero no se pudo confirmar la versión esperada.";
+  job.failed_component = componentName;
+  job.updated_at = new Date().toISOString();
+  await writeEnvironmentUpdateJob(job);
+  return { ...environmentJobResult(job), installed_version: installedVersion || null, expected_version: job.current.expected_version };
 }
 
 async function bridgeState() {
@@ -1169,9 +1495,19 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     if (name === "rstudio_health_check") return result((await health()).rstudio);
     if (name === "r_environment_health_check") return result(await environmentStatus());
     if (name === "r_environment_update") {
-      const update = await updateEnvironment(args.component || "both", args.confirm === true);
-      const nonErrorStages = ["confirmation_required", "close_rstudio_first", "up_to_date"];
-      return result(update, !update.ok && !nonErrorStages.includes(update.stage));
+      const update = await updateEnvironment(args);
+      const nonErrorStages = [
+        "confirmation_required",
+        "close_rstudio_first",
+        "up_to_date",
+        "no_verified_installer",
+        "update_already_running"
+      ];
+      return result(update, Boolean(update.failed) || (!update.ok && !nonErrorStages.includes(update.stage)));
+    }
+    if (name === "r_environment_update_status") {
+      const status = await rEnvironmentUpdateStatus(args.job_id);
+      return result(status, Boolean(status.failed));
     }
     if (name === "rstudio_start_visible_session") {
       const started = await startVisibleSession(args.confirm === true);
