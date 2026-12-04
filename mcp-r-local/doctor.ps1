@@ -39,6 +39,14 @@ foreach ($tool in $toolCommands) {
 if ($node) {
   $nodeLts = (& $node.Source -p "process.release.lts || ''" 2>&1 | Out-String).Trim()
   if ([string]::IsNullOrWhiteSpace($nodeLts)) { $failures.Add('Node.js instalado no corresponde a una version LTS') }
+  $nodeVersionText = (& $node.Source -p "process.versions.node" 2>&1 | Out-String).Trim()
+  try {
+    $nodeVersion = [version]$nodeVersionText
+    $systemCaSupported = ($nodeVersion.Major -eq 22 -and $nodeVersion -ge [version]'22.19.0') -or ($nodeVersion.Major -ge 24 -and $nodeVersion -ge [version]'24.6.0')
+    if (-not $systemCaSupported) { $failures.Add("Node.js $nodeVersionText no admite NODE_USE_SYSTEM_CA; se requiere 22.19.0+ o 24.6.0+ en una rama LTS") }
+  } catch {
+    $failures.Add("No se pudo interpretar la version de Node.js: $nodeVersionText")
+  }
 }
 
 if ($node) {
@@ -92,7 +100,7 @@ if (Test-Path -LiteralPath $config -PathType Leaf) {
   $configText = Get-Content -LiteralPath $config -Raw
   $blockCount = [regex]::Matches($configText, '(?m)^\[mcp_servers\.r\]\s*$').Count
   if ($blockCount -ne 1) { $failures.Add('codex-mcp-r.toml no contiene exactamente un bloque [mcp_servers.r]') }
-  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
+  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT', 'NODE_USE_SYSTEM_CA = "1"')) {
     if (-not $configText.Contains($requiredText)) { $failures.Add("Falta en codex-mcp-r.toml: $requiredText") }
   }
   Test-McpServerPath -Text $configText -Label 'codex-mcp-r.toml'
@@ -143,7 +151,7 @@ if (Test-Path -LiteralPath $codexConfig -PathType Leaf) {
   $userConfigText = Get-Content -LiteralPath $codexConfig -Raw
   $userBlockCount = [regex]::Matches($userConfigText, "(?m)^\s*\[mcp_servers\.r\]\s*(?:#.*)?$").Count
   if ($userBlockCount -ne 1) { $failures.Add('config.toml no contiene exactamente un bloque [mcp_servers.r]') }
-  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT')) {
+  foreach ($requiredText in @('command = "node"', 'server.js', 'MCP_R_LOCAL_INPUT', 'MCP_R_LOCAL_OUTPUT', 'MCP_R_LOCAL_RUNTIME', 'RSCRIPT', 'NODE_USE_SYSTEM_CA = "1"')) {
     if (-not $userConfigText.Contains($requiredText)) { $failures.Add("Falta en config.toml: $requiredText") }
   }
   Test-McpServerPath -Text $userConfigText -Label 'config.toml'

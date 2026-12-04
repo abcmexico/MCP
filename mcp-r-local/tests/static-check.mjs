@@ -2,11 +2,15 @@ import fs from "node:fs";
 
 const root = new URL("..", import.meta.url);
 const server = fs.readFileSync(new URL("server.js", root), "utf8");
+const installer = fs.readFileSync(new URL("Instalar.ps1", root), "utf8");
 const bridge = fs.readFileSync(new URL("rstudio_bridge.R", root), "utf8");
 const inspector = fs.readFileSync(new URL("validar-inspector.ps1", root), "utf8");
 
 const serverRequired = [
   "mcp_r_local_capabilities",
+  "official_version_check_status",
+  "official_version_check_ok",
+  "version_check_incomplete",
   "mcp_r_local_update_from_github",
   "mcp_r_local_update_status",
   "mcp_r_local_health_check",
@@ -37,6 +41,7 @@ const bridgeRequired = [
 
 const missing = [
   ...serverRequired.filter(item => !server.includes(item)),
+  ...['NODE_USE_SYSTEM_CA = "1"', "22.19.0+", "24.6.0+"].filter(item => !installer.includes(item)),
   ...bridgeRequired.filter(item => !bridge.includes(item)),
   ...["@modelcontextprotocol/inspector", "--cli", "tools/list", "No ejecuta herramientas R"].filter(item => !inspector.includes(item))
 ];

@@ -12,7 +12,7 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.name -ne 'mcp-r-local') { throw 'El manifiesto no corresponde a mcp-r-local.' }
-if ($manifest.version -ne '0.8.0') { throw "Version no esperada: $($manifest.version)." }
+if ($manifest.version -ne '0.8.1') { throw "Version no esperada: $($manifest.version)." }
 
 foreach ($name in $required) {
   if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $name) -PathType Leaf)) {
@@ -32,6 +32,10 @@ if (-not $npm) { throw 'No se encontro npm.' }
 
 $nodeLts = (& $node.Source -p "process.release.lts || ''" 2>&1 | Out-String).Trim()
 if ([string]::IsNullOrWhiteSpace($nodeLts)) { throw 'Node.js instalado no corresponde a una version LTS.' }
+$nodeVersionText = (& $node.Source -p "process.versions.node" 2>&1 | Out-String).Trim()
+try { $nodeVersion = [version]$nodeVersionText } catch { throw "No se pudo interpretar la version de Node.js: $nodeVersionText" }
+$systemCaSupported = ($nodeVersion.Major -eq 22 -and $nodeVersion -ge [version]'22.19.0') -or ($nodeVersion.Major -ge 24 -and $nodeVersion -ge [version]'24.6.0')
+if (-not $systemCaSupported) { throw "Node.js $nodeVersionText no admite NODE_USE_SYSTEM_CA. Instala Node.js LTS 22.19.0+ o 24.6.0+." }
 
 foreach ($toolName in @('git','quarto','julia')) {
   $toolCommand = Get-Command $toolName -ErrorAction SilentlyContinue
@@ -92,7 +96,7 @@ if ([StringComparer]::OrdinalIgnoreCase.Equals($sourceRoot, $targetRoot)) {
   throw 'Ejecuta Instalar.ps1 desde una fuente temporal, no desde la instalacion final.'
 }
 
-Write-Host 'MCP R Local 0.8.0 - instalacion aislada y endurecida' -ForegroundColor Cyan
+Write-Host 'MCP R Local 0.8.1 - instalacion aislada y endurecida' -ForegroundColor Cyan
 Write-Host "Fuente verificada: $sourceRoot" -ForegroundColor Green
 Write-Host "Destino final: $targetRoot" -ForegroundColor DarkGray
 Write-Host "Rscript: $rscriptPath" -ForegroundColor Green
@@ -221,7 +225,7 @@ try {
 [mcp_servers.r]
 command = "node"
 args = ["$serverToml"]
-env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MCP_R_LOCAL_R_LIBRARY = "$libraryToml", MCP_R_LOCAL_RUNTIME = "$runtimeToml", RSCRIPT = "$rscriptToml" }
+env = { MCP_R_LOCAL_INPUT = "$inputToml", MCP_R_LOCAL_OUTPUT = "$outputToml", MCP_R_LOCAL_R_LIBRARY = "$libraryToml", MCP_R_LOCAL_RUNTIME = "$runtimeToml", RSCRIPT = "$rscriptToml", NODE_USE_SYSTEM_CA = "1" }
 "@ | Set-Content -LiteralPath $configPath -Encoding utf8
 
   $state = [ordered]@{
