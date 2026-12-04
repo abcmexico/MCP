@@ -122,7 +122,7 @@ function Compare-ProductVersion([string]$left, [string]$right) {
 
 function Test-TrustedPublisher([string]$component, [string]$publisher) {
   switch ($component) {
-    'r' { return $publisher -match '(?i)R Foundation' }
+    'r' { return $publisher -match '(?i)R Foundation|R Core Team' }
     'rstudio' { return $publisher -match '(?i)Posit Software|RStudio\s*,?\s*PBC' }
     'quarto' { return $publisher -match '(?i)Posit Software|RStudio\s*,?\s*PBC' }
     'julia' { return $publisher -match '(?i)JuliaLang|Julia Computing|Julia Language|Julia Team' }
@@ -166,20 +166,16 @@ function Assert-NoActiveTarget($target) {
   )
   if (-not $running.Count) { return }
 
-  if ($target.component -eq 'r') {
-    $bridgePath = Join-Path $InstallRoot 'runtime\rstudio\bridge-state.json'
-    if (Test-Path -LiteralPath $bridgePath -PathType Leaf) {
-      try {
-        $bridge = Get-Content -LiteralPath $bridgePath -Raw | ConvertFrom-Json
-        $bridgeFresh = ((Get-Item -LiteralPath $bridgePath).LastWriteTimeUtc -gt [DateTime]::UtcNow.AddSeconds(-15))
-        if ($bridgeFresh -and [string]$bridge.r_version -and [string]$bridge.r_version -ne [string]$target.version) { return }
-      } catch {}
-    }
-    throw "Hay una sesión rsession activa o no verificable; no se retirará R $($target.version). Cierra o cambia la sesión y vuelve a comprobar."
+  $unknownPath = @($running | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.executable) })
+  if ($unknownPath.Count) {
+    throw "Windows no permitió comprobar la ruta de un proceso $($target.component); no se retirará $($target.display_name)."
   }
 
-  $matching = @($running | Where-Object { -not $_.executable -or [IO.Path]::GetFullPath($_.executable).Equals([IO.Path]::GetFullPath([string]$target.executable), [StringComparison]::OrdinalIgnoreCase) })
-  if ($matching.Count) { throw "$($target.display_name) $($target.version) está en uso; cierra esa aplicación antes de retirarla." }
+  $targetRoot = [string]$target.install_root
+  $matching = @($running | Where-Object { Test-ContainedPath ([string]$_.executable) $targetRoot })
+  if ($matching.Count) {
+    throw "$($target.display_name) $($target.version) está en uso; cierra esa aplicación o sesión antes de retirarla."
+  }
 }
 
 function Assert-VerifiedTarget($target) {
