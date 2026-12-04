@@ -1609,7 +1609,6 @@ async function environmentStatus(options = {}) {
       cleanup_next_action: inventory.cleanup_recommended
         ? "Usa la versión instalada más reciente. Presenta todas las anteriores juntas y pregunta cuáles retirar. Solo después de confirmación explícita usa r_environment_cleanup; nunca borres carpetas manualmente."
         : null,
-      ...(name === "julia" ? { probe_results: item.probe_results || [] } : {}),
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
         ? "official_source_unavailable"
