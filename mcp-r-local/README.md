@@ -22,7 +22,7 @@ Si OneDrive utiliza Documents, se usa esa variante. El clon de trabajo queda fue
 - Windows 10 u 11.
 - Codex Desktop.
 - Git.
-- Node.js LTS y npm.
+- Node.js LTS 22.19.0 o posterior en la rama 22, o 24.6.0 o posterior en una rama LTS, y npm.
 - R y Rscript.
 - RStudio.
 - Quarto.
