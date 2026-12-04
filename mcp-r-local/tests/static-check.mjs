@@ -7,6 +7,9 @@ const inspector = fs.readFileSync(new URL("validar-inspector.ps1", root), "utf8"
 
 const serverRequired = [
   "mcp_r_local_capabilities",
+  "official_version_check_status",
+  "official_version_check_ok",
+  "version_check_incomplete",
   "mcp_r_local_update_from_github",
   "mcp_r_local_update_status",
   "mcp_r_local_health_check",
