@@ -30,7 +30,7 @@ function normalizedVersion(value) {
 
 function expectedPublisher(component) {
   return {
-    r: /r foundation/i,
+    r: /r foundation|r core team/i,
     rstudio: /posit software|rstudio\s*,?\s*pbc/i,
     quarto: /posit software|rstudio\s*,?\s*pbc/i,
     julia: /julialang|julia computing|julia language|julia team/i
