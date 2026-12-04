@@ -437,7 +437,8 @@ async function startMcpGithubUpdate(repositoryUrl, confirm) {
       job_id: jobId,
       repository_url: officialRepository,
       branch: "main",
-      expected_install_root: normalizedRoot
+      expected_install_root: normalizedRoot,
+      loaded_package_version: packageVersion
     }, null, 2), "utf8");
     await writeMcpUpdateJob(jobId, {
       job_id: jobId,

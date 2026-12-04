@@ -7,7 +7,7 @@ $installStatePath = Join-Path $root 'runtime\install-state.json'
 if (-not (Test-Path -LiteralPath $installStatePath -PathType Leaf)) {
   throw 'doctor.ps1 debe ejecutarse desde la instalacion final; el clon de trabajo no es una instalacion.'
 }
-$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','codex-mcp-r.toml','runtime\install-state.json')
+$required = @('package.json','package-lock.json','server.js','environment-version-utils.js','cleanup-older-versions.ps1','runtime-tool-utils.ps1','Instalar.ps1','doctor.ps1','rstudio_bridge.R','.Rprofile.mcp-r-local','MCP-R-Local.Rproj','manifest.json','validar-inspector.ps1','validar-lock.mjs','tests\static-check.mjs','tests\environment-version-utils.test.mjs','codex-mcp-r.toml','runtime\install-state.json')
 $failures = New-Object System.Collections.Generic.List[string]
 
 foreach ($name in $required) {
@@ -21,19 +21,21 @@ $npm = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $node) { $failures.Add('Node.js no esta disponible') }
 if (-not $npm) { $failures.Add('npm no esta disponible') }
 
-$toolCommands = @(
-  @{ name = 'Git'; command = 'git'; args = @('--version') },
-  @{ name = 'Quarto'; command = 'quarto'; args = @('--version') },
-  @{ name = 'Julia'; command = 'julia'; args = @('--version') }
-)
-foreach ($tool in $toolCommands) {
-  $command = Get-Command $tool.command -ErrorAction SilentlyContinue
-  if (-not $command) {
-    $failures.Add("$($tool.name) no esta disponible")
-    continue
+$gitCommand = Get-Command git -ErrorAction SilentlyContinue
+if (-not $gitCommand) {
+  $failures.Add('Git no esta disponible en PATH')
+} else {
+  & $gitCommand.Source --version | Out-Null
+  if ($LASTEXITCODE -ne 0) { $failures.Add('Git no responde correctamente') }
+}
+. (Join-Path $root 'runtime-tool-utils.ps1')
+foreach ($toolName in @('quarto','julia')) {
+  $runtimeTool = Resolve-McpRuntimeTool -Name $toolName
+  if (-not $runtimeTool) {
+    $failures.Add("$toolName no se encontro en PATH, las ubicaciones de instalacion habituales ni el Registro de Windows")
+  } else {
+    Write-Host "$toolName detectado: $($runtimeTool.version) ($($runtimeTool.executable))" -ForegroundColor Green
   }
-  & $command.Source @($tool.args) | Out-Null
-  if ($LASTEXITCODE -ne 0) { $failures.Add("$($tool.name) no responde correctamente") }
 }
 
 if ($node) {
