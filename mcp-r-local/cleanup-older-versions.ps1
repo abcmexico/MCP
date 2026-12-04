@@ -178,7 +178,137 @@ function Assert-NoActiveTarget($target) {
   }
 }
 
+function Get-ProductVersionFromExecutable([string]$component, [string]$executable) {
+  if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) { throw "No existe el ejecutable: $executable" }
+  if ($component -eq 'rstudio') {
+    $raw = [string](Get-Item -LiteralPath $executable).VersionInfo.ProductVersion
+  } else {
+    $output = (& $executable --version 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo consultar la versión de $component en $executable" }
+    $raw = $output
+  }
+  $version = Normalize-Version $raw
+  if (-not $version) { throw "El ejecutable no devolvió una versión verificable: $executable" }
+  return $version
+}
+
+function Test-SafeApplicationFolder([string]$component, [string]$version, [string]$root) {
+  $leaf = Split-Path -Leaf $root
+  $parentLeaf = Split-Path -Leaf (Split-Path -Parent $root)
+  switch ($component) {
+    'r' { return $leaf -ieq "R-$version" -and $parentLeaf -ieq 'R' }
+    'julia' { return $leaf -ieq "Julia-$version" }
+    'rstudio' { return $leaf -match '^(?i:RStudio|Posit Desktop)(?:$|[- _].*)' }
+    'quarto' { return $leaf -match '^(?i:Quarto)(?:$|[- _].*)' }
+    default { return $false }
+  }
+}
+
+function Assert-VerifiedFolderTarget($target) {
+  if ($target.removal_method -ne 'version_folder') { throw 'El plan no autoriza el retiro por carpeta.' }
+  if ((Compare-ProductVersion $target.version $target.latest_version) -ge 0) {
+    throw 'La versión elegida no es anterior a la versión que se conservará.'
+  }
+
+  $oldRoot = [IO.Path]::GetFullPath([string]$target.install_root).TrimEnd('\')
+  $latestRoot = [IO.Path]::GetFullPath([string]$target.latest_install_root).TrimEnd('\')
+  $oldExecutable = [IO.Path]::GetFullPath([string]$target.executable)
+  $latestExecutable = [IO.Path]::GetFullPath([string]$target.latest_executable)
+  $oldKey = $oldRoot.ToLowerInvariant()
+  $latestKey = $latestRoot.ToLowerInvariant()
+  if ([string]::IsNullOrWhiteSpace($oldRoot) -or [string]::IsNullOrWhiteSpace($latestRoot) -or
+      [IO.Path]::GetPathRoot($oldRoot).TrimEnd('\') -ieq $oldRoot -or
+      -not (Test-ContainedPath $oldExecutable $oldRoot) -or
+      -not (Test-ContainedPath $latestExecutable $latestRoot)) {
+    throw 'No se pudo acotar la carpeta de instalación antigua y la carpeta que se conservará.'
+  }
+  if ((Test-ContainedPath $oldRoot $latestRoot) -or (Test-ContainedPath $latestRoot $oldRoot)) {
+    throw 'La instalación antigua comparte o contiene la carpeta nueva; no se borrará.'
+  }
+  if (-not (Test-SafeApplicationFolder ([string]$target.component) ([string]$target.version) $oldRoot) -or
+      -not (Test-SafeApplicationFolder ([string]$target.component) ([string]$target.latest_version) $latestRoot)) {
+    throw 'Las rutas no coinciden con carpetas aisladas reconocidas para este componente.'
+  }
+
+  foreach ($root in @($oldRoot, $latestRoot)) {
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw "No existe la carpeta de instalación: $root" }
+    $item = Get-Item -LiteralPath $root -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      throw "La carpeta es un enlace o punto de reanálisis; se detuvo: $root"
+    }
+  }
+  if (-not (Test-Path -LiteralPath $oldExecutable -PathType Leaf) -or
+      -not (Test-Path -LiteralPath $latestExecutable -PathType Leaf)) {
+    throw 'No se encontró el ejecutable antiguo o el ejecutable nuevo.'
+  }
+
+  $oldActual = Get-ProductVersionFromExecutable ([string]$target.component) $oldExecutable
+  $latestActual = Get-ProductVersionFromExecutable ([string]$target.component) $latestExecutable
+  if ($oldActual -ne (Normalize-Version ([string]$target.version))) {
+    throw "El ejecutable antiguo informa $oldActual, no la versión seleccionada $($target.version)."
+  }
+  if ($latestActual -ne (Normalize-Version ([string]$target.latest_version))) {
+    throw "El ejecutable que se conservará informa $latestActual, no la versión más reciente $($target.latest_version)."
+  }
+  return @{ old_root = $oldRoot; latest_root = $latestRoot; old_executable = $oldExecutable; latest_executable = $latestExecutable }
+}
+
+function Remove-VerifiedVersionFolder($target, $state) {
+  $paths = Assert-VerifiedFolderTarget $target
+  $componentUpper = ([string]$target.component).ToUpperInvariant()
+  $confirmationText = "BORRAR $componentUpper $($target.version)"
+  Write-Host "Se propone borrar únicamente esta carpeta antigua:" -ForegroundColor Yellow
+  Write-Host $paths.old_root -ForegroundColor Yellow
+  Write-Host "La instalación que se conservará está en: $($paths.latest_root)" -ForegroundColor DarkGray
+  $state.stage = 'awaiting_manual_confirmation'
+  Write-JobState $state
+  $typed = Read-Host "Para confirmar el borrado de esa carpeta, escribe exactamente: $confirmationText"
+  if ($typed -cne $confirmationText) {
+    throw [System.OperationCanceledException]::new('No se confirmó el borrado de la carpeta; no se modificó.')
+  }
+
+  # Recheck processes, exact paths, versions and reparse points immediately before removal.
+  Assert-NoActiveTarget $target
+  $paths = Assert-VerifiedFolderTarget $target
+  $reparsePoints = @(
+    Get-ChildItem -LiteralPath $paths.old_root -Force -Recurse -ErrorAction Stop |
+      Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }
+  )
+  if ($reparsePoints.Count) {
+    throw "La carpeta contiene enlaces o puntos de reanálisis; no se borrará: $($reparsePoints[0].FullName)"
+  }
+  Remove-Item -LiteralPath $paths.old_root -Recurse -Force
+  if ((Test-Path -LiteralPath $paths.old_root) -or (Test-Path -LiteralPath $paths.old_executable)) {
+    throw "No se pudo verificar la eliminación de la carpeta antigua: $($paths.old_root)"
+  }
+  if ((Get-ProductVersionFromExecutable ([string]$target.component) $paths.latest_executable) -ne (Normalize-Version ([string]$target.latest_version))) {
+    throw 'La versión nueva dejó de responder después del retiro.'
+  }
+  $registryState = 'unknown'
+  $registryWarning = $null
+  try {
+    $remainingRegistration = @(
+      Get-UninstallInventory | Where-Object {
+        $_.component -eq [string]$target.component -and
+        (Normalize-Version ([string]$_.version)) -eq (Normalize-Version ([string]$target.version))
+      }
+    )
+    if ($remainingRegistration.Count) {
+      $registryState = 'entry_remains'
+      $registryWarning = 'La carpeta fue retirada, pero Windows conserva un registro de desinstalación. No edites el Registro manualmente; revisa Aplicaciones de Windows.'
+      Write-Warning $registryWarning
+    } else {
+      $registryState = 'no_entry'
+    }
+  } catch {
+    $registryWarning = 'La carpeta fue retirada, pero no se pudo volver a consultar el Registro de desinstalación.'
+    Write-Warning $registryWarning
+  }
+  return @{ verified = $true; install_root = $paths.old_root; latest_install_root = $paths.latest_root; registry_state = $registryState; warning = $registryWarning }
+}
+
 function Assert-VerifiedTarget($target) {
+  if ($target.removal_method -ne 'official_uninstaller') { throw 'El plan no autoriza el desinstalador oficial.' }
   $entry = Get-CurrentEntry ([string]$target.registry_key)
   if (-not $entry) { throw "No se encontró el registro de $($target.display_name); no se ejecutó su desinstalador." }
   if ($entry.component -ne $target.component -or $entry.display_name -ne $target.display_name -or $entry.publisher -ne $target.publisher) {
@@ -233,6 +363,7 @@ $state = [ordered]@{
   stage = 'running'
   complete = $false
   failed = $false
+  cancelled = $false
   total = $targets.Count
   current_index = 0
   current = $null
@@ -242,7 +373,7 @@ $state = [ordered]@{
   updated_at = [DateTime]::UtcNow.ToString('o')
 }
 Write-JobState $state
-Write-Host "Retiro de versiones antiguas de mcp-r-local. Se usarán solo desinstaladores verificados." -ForegroundColor Cyan
+Write-Host "Retiro de versiones antiguas. Se prefieren desinstaladores oficiales verificados; las carpetas aisladas requieren una segunda confirmación escrita." -ForegroundColor Cyan
 
 try {
   for ($index = 0; $index -lt $targets.Count; $index++) {
@@ -252,19 +383,28 @@ try {
     Write-JobState $state
     Write-Host "[$($index + 1)/$($targets.Count)] Comprobando $($target.display_name) $($target.version)..." -ForegroundColor Yellow
     Assert-NoActiveTarget $target
-    $uninstaller = Assert-VerifiedTarget $target
     if (-not (Test-Path -LiteralPath $target.executable -PathType Leaf)) { throw "La instalación objetivo ya no existe: $($target.executable)" }
-    Write-Host "Ejecutando desinstalador oficial verificado para $($target.display_name)..." -ForegroundColor Cyan
-    if ($uninstaller.arguments.Count) {
-      $process = Start-Process -FilePath $uninstaller.executable -ArgumentList $uninstaller.arguments -PassThru -Wait
+
+    if ($target.removal_method -eq 'official_uninstaller') {
+      $uninstaller = Assert-VerifiedTarget $target
+      Write-Host "Ejecutando desinstalador oficial verificado para $($target.display_name)..." -ForegroundColor Cyan
+      if ($uninstaller.arguments.Count) {
+        $process = Start-Process -FilePath $uninstaller.executable -ArgumentList $uninstaller.arguments -PassThru -Wait
+      } else {
+        $process = Start-Process -FilePath $uninstaller.executable -PassThru -Wait
+      }
+      if ($process.ExitCode -notin @(0, 3010)) { throw "El desinstalador de $($target.display_name) terminó con código $($process.ExitCode). Se detuvieron las demás versiones." }
+      $stillRegistered = Get-CurrentEntry ([string]$target.registry_key)
+      $stillInstalled = Test-Path -LiteralPath $target.executable -PathType Leaf
+      if ($stillRegistered -or $stillInstalled) { throw "No se pudo verificar la retirada de $($target.display_name). Se detuvieron las demás versiones." }
+      $state.completed += @{ component = $target.component; version = $target.version; verified = $true; method = 'official_uninstaller'; reboot_required = ($process.ExitCode -eq 3010) }
+    } elseif ($target.removal_method -eq 'version_folder') {
+      $removed = Remove-VerifiedVersionFolder $target $state
+      $state.completed += @{ component = $target.component; version = $target.version; verified = $removed.verified; method = 'confirmed_version_folder'; install_root = $removed.install_root; latest_install_root = $removed.latest_install_root; registry_state = $removed.registry_state; warning = $removed.warning; reboot_required = $false }
     } else {
-      $process = Start-Process -FilePath $uninstaller.executable -PassThru -Wait
+      throw "El plan de retiro de $($target.display_name) no tiene un método reconocido."
     }
-    if ($process.ExitCode -notin @(0, 3010)) { throw "El desinstalador de $($target.display_name) terminó con código $($process.ExitCode). Se detuvieron las demás versiones." }
-    $stillRegistered = Get-CurrentEntry ([string]$target.registry_key)
-    $stillInstalled = Test-Path -LiteralPath $target.executable -PathType Leaf
-    if ($stillRegistered -or $stillInstalled) { throw "No se pudo verificar la retirada de $($target.display_name). Se detuvieron las demás versiones." }
-    $state.completed += @{ component = $target.component; version = $target.version; verified = $true; reboot_required = ($process.ExitCode -eq 3010) }
+
     $state.current = $null
     Write-JobState $state
     Write-Host "Retirada verificada: $($target.display_name) $($target.version)." -ForegroundColor Green
@@ -273,10 +413,18 @@ try {
   $state.complete = $true
   Write-Host 'Todas las desinstalaciones seleccionadas terminaron y fueron verificadas.' -ForegroundColor Green
 } catch {
-  $state.stage = 'failed'
-  $state.failed = $true
-  $state.error = $_.Exception.Message
-  Write-Host "PROCESO DETENIDO: $($state.error)" -ForegroundColor Red
+  if ($_.Exception -is [System.OperationCanceledException]) {
+    $state.stage = 'cancelled'
+    $state.cancelled = $true
+    $state.error = $_.Exception.Message
+    Write-Host "Retiro cancelado por el usuario. $($state.error)" -ForegroundColor Yellow
+  } else {
+    $state.stage = 'failed'
+    $state.failed = $true
+    $state.error = $_.Exception.Message
+    Write-Host "PROCESO DETENIDO: $($state.error)" -ForegroundColor Red
+  }
 }
+
 Write-JobState $state
 Write-Host "Estado guardado en: $JobPath" -ForegroundColor DarkGray

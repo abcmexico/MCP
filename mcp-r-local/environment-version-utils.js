@@ -48,17 +48,95 @@ function expectedDisplayName(component) {
 
 export function installedApplicationRoot(component, executable) {
   if (!executable) return "";
-  let root = path.win32.dirname(executable);
-  if (["bin", "x64", "i386"].includes(path.win32.basename(root).toLowerCase())) {
+  const executablePath = path.win32.resolve(executable);
+  const executableDir = path.win32.dirname(executablePath);
+  if (component === "r") {
+    let root = executableDir;
     while (["bin", "x64", "i386"].includes(path.win32.basename(root).toLowerCase())) {
       root = path.win32.dirname(root);
     }
+    return root;
   }
-  if (component === "rstudio" || component === "quarto" || component === "julia") {
-    const executableDir = path.win32.dirname(executable);
-    if (["bin", "x64", "i386"].includes(path.win32.basename(executableDir).toLowerCase())) return path.win32.dirname(executableDir);
+
+  const productFolder = {
+    rstudio: /^(?:RStudio|Posit Desktop)(?:$|[- _].*)/i,
+    quarto: /^Quarto(?:$|[- _].*)/i,
+    julia: /^Julia-\d+(?:\.\d+){1,3}$/i
+  }[component];
+  let current = executableDir;
+  for (let depth = 0; depth < 10; depth++) {
+    if (productFolder?.test(path.win32.basename(current))) return current;
+    const parent = path.win32.dirname(current);
+    if (parent === current) break;
+    current = parent;
   }
-  return root;
+
+  return executableDir;
+}
+function safeApplicationFolder(component, version, root) {
+  const productFolder = path.win32.basename(root);
+  const parentFolder = path.win32.basename(path.win32.dirname(root));
+  switch (component) {
+    case "r":
+      return productFolder.toLowerCase() === ("R-" + version).toLowerCase() &&
+        parentFolder.toLowerCase() === "r";
+    case "julia":
+      return productFolder.toLowerCase() === ("Julia-" + version).toLowerCase();
+    case "rstudio":
+      return /^(?:RStudio|Posit Desktop)(?:$|[- _].*)/i.test(productFolder);
+    case "quarto":
+      return /^Quarto(?:$|[- _].*)/i.test(productFolder);
+    default:
+      return false;
+  }
+}
+
+export function assessVersionFolderRemoval(component, installation, latestInstallation, platform = "win32") {
+  const reject = reason => ({
+    eligible: false,
+    install_root: null,
+    latest_install_root: null,
+    reason
+  });
+  if (platform !== "win32") return reject("La retirada de carpetas solo se admite en Windows.");
+  if (!installation?.version || !installation?.executable ||
+      !latestInstallation?.version || !latestInstallation?.executable) {
+    return reject("Falta una versión o ejecutable verificable.");
+  }
+  if (compareVersions(installation.version, latestInstallation.version) >= 0) {
+    return reject("El candidato no es más antiguo que la versión que se conservará.");
+  }
+
+  const oldExecutable = cleanExecutable(installation.executable);
+  const latestExecutable = cleanExecutable(latestInstallation.executable);
+  if (!path.win32.isAbsolute(oldExecutable) || !path.win32.isAbsolute(latestExecutable)) {
+    return reject("Las rutas de los ejecutables no son rutas absolutas de Windows.");
+  }
+  const installRoot = path.win32.resolve(installedApplicationRoot(component, oldExecutable));
+  const latestInstallRoot = path.win32.resolve(installedApplicationRoot(component, latestExecutable));
+  if (!installRoot || !latestInstallRoot ||
+      !isPathInside(oldExecutable, installRoot) ||
+      !isPathInside(latestExecutable, latestInstallRoot)) {
+    return reject("No se pudo delimitar la carpeta de instalación de ambas versiones.");
+  }
+
+  const oldKey = installRoot.replace(/[\\/]+$/, "").toLowerCase();
+  const latestKey = latestInstallRoot.replace(/[\\/]+$/, "").toLowerCase();
+  const contains = (candidate, root) => candidate === root || candidate.startsWith(root + "\\");
+  if (contains(oldKey, latestKey) || contains(latestKey, oldKey)) {
+    return reject("Las rutas de las versiones se comparten o se contienen; no se puede borrar una carpeta con seguridad.");
+  }
+  if (!safeApplicationFolder(component, installation.version, installRoot) ||
+      !safeApplicationFolder(component, latestInstallation.version, latestInstallRoot)) {
+    return reject("Las carpetas no se reconocen como instalaciones aisladas del programa.");
+  }
+
+  return {
+    eligible: true,
+    install_root: installRoot,
+    latest_install_root: latestInstallRoot,
+    reason: null
+  };
 }
 
 export function managedRuntimeEnvironment(baseEnv, { rscript, juliaExecutable, quartoExecutable } = {}, platform = "win32") {

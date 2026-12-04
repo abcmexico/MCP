@@ -166,7 +166,9 @@ La sesión administrada de RStudio se abre con la versión más reciente de R. Q
 
 Si existen versiones anteriores, el agente debe mostrar **una sola lista** para R, RStudio, Quarto y Julia, y preguntarte cuáles retirar. La recomendación es dejar solo la más reciente. La lista señala qué desinstaladores oficiales pudo verificar.
 
-Después de que confirmes qué versiones retirar, el MCP abre una ventana visible de PowerShell y ejecuta los desinstaladores oficiales en secuencia. Verifica el editor, la firma digital, la versión y la ruta. Comprueba cada retiro antes de seguir con el siguiente. Si un desinstalador no se puede verificar o una versión sigue instalada, se detiene y conserva las demás. **No borra carpetas automáticamente.** Si Windows ya no muestra una versión antigua pero sus ejecutables siguen presentes, sigue el procedimiento PowerShell de este README para R o Julia; verifica primero la versión nueva y confirma antes de retirar solo la carpeta antigua. Para RStudio y Quarto, usa únicamente Aplicaciones de Windows o un desinstalador oficial que el MCP haya verificado.
+Cuando una actualización de componentes termina y se comprueba, `r_environment_update_status` vuelve a inventariar las versiones y presenta una sola lista de versiones antiguas de R, RStudio, Quarto y Julia. Revisa la versión nueva que se conservará y confirma qué versiones quieres retirar. El MCP abre una ventana visible de PowerShell y ejecuta primero los desinstaladores oficiales verificados, uno por uno. No cierra aplicaciones: si una versión está activa, detiene el retiro y te pide guardar el trabajo y cerrar la aplicación normalmente.
+
+Si no hay un desinstalador verificable, el MCP solo ofrece borrar una carpeta cuando confirma que contiene exclusivamente una versión antigua, que la versión nueva está en otra carpeta y que ambas responden con las versiones esperadas. Esa opción pide una segunda confirmación escrita dentro de PowerShell, mostrando la ruta exacta. Si las instalaciones comparten carpeta o la ruta no se puede demostrar, se detiene. El estado final puede ser `complete`, `failed` o `cancelled`; no informes que terminó hasta consultar `r_environment_cleanup_status`.
 
 ### Prueba de activación y versiones múltiples
 
@@ -273,7 +275,7 @@ if (Test-Path -LiteralPath $rscriptAntiguo) {
 Write-Host "Retiro verificado. R $versionNueva permanece instalado." -ForegroundColor Green
 ~~~
 
-El desinstalador de R conserva la biblioteca personal de paquetes. El bloque de último recurso elimina solo `R-<versión antigua>` dentro de `C:\Program Files\R`; no borres la biblioteca `C:\Users\<usuario>\AppData\Local\R\win-library`.
+El desinstalador de R conserva la biblioteca personal de paquetes. El bloque de último recurso elimina solo `R-<versión antigua>` dentro de la carpeta `R`; no borres la biblioteca `C:\Users\<usuario>\AppData\Local\R\win-library`.
 
 #### Retirar una versión antigua de Julia
 
@@ -338,7 +340,126 @@ Write-Host "Retiro verificado. Julia $versionNueva permanece instalado." -Foregr
 
 No borres `$env:USERPROFILE\.julia`: allí pueden estar tus paquetes, preferencias e historial. Después de borrar una carpeta antigua, si `julia` aún apunta a esa ruta, abre **Editar las variables de entorno de tu cuenta > Path** y quita solo la entrada `...\Julia-<versión antigua>\bin`; conserva la entrada de la versión nueva. Abre una nueva PowerShell y comprueba con `where.exe julia` y `julia --version`.
 
-RStudio y Quarto no tienen instrucciones para borrar carpetas manualmente. Retíralos solo desde Aplicaciones de Windows o mediante un desinstalador oficial verificado por el MCP.
+### Retirar una versión antigua de RStudio
+
+Primero intenta retirarla desde **Configuración > Aplicaciones > Aplicaciones instaladas**. Usa el bloque siguiente solo si Windows ya no muestra la versión antigua y el diagnóstico del MCP muestra dos carpetas separadas que incluyen la versión en su nombre. Sustituye las cuatro rutas y versiones por las que informó el diagnóstico. Si las carpetas se llaman solo `RStudio`, comparte la ruta con la versión nueva o no coinciden con el formato versionado, detente y usa el desinstalador oficial; borrar esa carpeta podría retirar ambas versiones.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$versionAntigua = '2026.09.0+174'
+$versionNueva = '2026.11.1+204'
+$carpetaAntigua = 'C:\Program Files\RStudio-2026.09.0+174'
+$carpetaNueva = 'C:\Program Files\RStudio-2026.11.1+204'
+
+function Get-RStudioExecutable([string]$root) {
+  $candidates = @(
+    (Join-Path $root 'RStudio.exe'),
+    (Join-Path $root 'bin\rstudio.exe'),
+    (Join-Path $root 'resources\app\bin\rstudio.exe')
+  )
+  return $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+function Get-RStudioVersion([string]$exe) {
+  $raw = [string](Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+  $match = [regex]::Match($raw, '\d+(?:\.\d+){1,3}\+\d+')
+  if (-not $match.Success) { throw "No pude verificar ProductVersion en $exe" }
+  return $match.Value
+}
+if ($versionAntigua -notmatch '^\d{4}\.\d{2}\.\d+\+\d+$' -or $versionNueva -notmatch '^\d{4}\.\d{2}\.\d+\+\d+$') {
+  throw 'Escribe ambas versiones de RStudio tal como las mostró el diagnóstico.'
+}
+$vieja = [IO.Path]::GetFullPath($carpetaAntigua).TrimEnd('\')
+$nueva = [IO.Path]::GetFullPath($carpetaNueva).TrimEnd('\')
+if ($vieja -ieq $nueva -or $vieja.StartsWith($nueva + '\', [StringComparison]::OrdinalIgnoreCase) -or $nueva.StartsWith($vieja + '\', [StringComparison]::OrdinalIgnoreCase)) {
+  throw 'Las carpetas antigua y nueva se comparten o se contienen. No se borró nada.'
+}
+$patronAntiguo = '^(?:RStudio|Posit Desktop)[-_ ]' + [regex]::Escape($versionAntigua) + '$'
+$patronNuevo = '^(?:RStudio|Posit Desktop)[-_ ]' + [regex]::Escape($versionNueva) + '$'
+if ((Split-Path -Leaf $vieja) -notmatch $patronAntiguo -or (Split-Path -Leaf $nueva) -notmatch $patronNuevo) {
+  throw 'Las rutas no son carpetas aisladas con el número de versión en el nombre. Usa el desinstalador oficial.'
+}
+$exeViejo = Get-RStudioExecutable $vieja
+$exeNuevo = Get-RStudioExecutable $nueva
+if (-not $exeViejo -or -not $exeNuevo) { throw 'No encontré RStudio.exe en ambas carpetas.' }
+if ((Get-RStudioVersion $exeViejo) -ne $versionAntigua) { throw 'La carpeta antigua no coincide con la versión indicada.' }
+if ((Get-RStudioVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva no pasó la comprobación.' }
+if (@(Get-Process -Name 'rstudio' -ErrorAction SilentlyContinue).Count -gt 0) {
+  throw 'Cierra RStudio normalmente y vuelve a intentarlo. Este bloque no cierra procesos.'
+}
+foreach ($root in @($vieja, $nueva)) {
+  $item = Get-Item -LiteralPath $root -Force
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "La ruta es un enlace: $root" }
+}
+$confirmacion = Read-Host "Se borrará solo $vieja. Para confirmar, escribe BORRAR RSTUDIO $versionAntigua"
+if ($confirmacion -cne "BORRAR RSTUDIO $versionAntigua") { throw 'No coincidió la confirmación. No se borró nada.' }
+if (@(Get-Process -Name 'rstudio' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'RStudio se abrió durante la confirmación. No se borró nada.' }
+if ((Get-RStudioVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva cambió durante la confirmación.' }
+Remove-Item -LiteralPath $vieja -Recurse -Force
+if (Test-Path -LiteralPath $vieja) { throw "La carpeta antigua sigue presente: $vieja" }
+if ((Get-RStudioVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva dejó de responder. Detente y revisa.' }
+Write-Host "Retiro verificado. RStudio $versionNueva permanece instalado." -ForegroundColor Green
+~~~
+
+El número de versión debe aparecer en el nombre de **ambas** carpetas. Si el instalador oficial puso las dos versiones en una carpeta común `RStudio`, no la borres: usa **Aplicaciones de Windows** o el desinstalador que verificó el MCP. Consulta la [guía oficial de instalación de Posit](https://docs.posit.co/ide/desktop-pro/getting_started/installation.html).
+
+### Retirar una versión antigua de Quarto
+
+Primero usa **Configuración > Aplicaciones > Aplicaciones instaladas**. Usa el bloque solo cuando la versión antigua ya no aparezca ahí y tengas carpetas versionadas separadas, por ejemplo `Quarto-1.10.19` y `Quarto-1.11.9`. Sustituye rutas y versiones con las que informó el diagnóstico. Una carpeta compartida llamada solo `Quarto` no se puede borrar como versión antigua.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$versionAntigua = '1.10.19'
+$versionNueva = '1.11.9'
+$carpetaAntigua = 'C:\Program Files\Quarto-1.10.19'
+$carpetaNueva = 'C:\Program Files\Quarto-1.11.9'
+
+function Get-QuartoExecutable([string]$root) {
+  $candidates = @((Join-Path $root 'bin\quarto.exe'), (Join-Path $root 'quarto.exe'))
+  return $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+}
+function Get-QuartoVersion([string]$exe) {
+  $raw = (& $exe --version 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0) { throw "Quarto no respondió: $exe" }
+  $match = [regex]::Match($raw, '\d+(?:\.\d+){1,3}')
+  if (-not $match.Success) { throw "No pude leer la versión de $exe" }
+  return $match.Value
+}
+if ($versionAntigua -notmatch '^\d+(?:\.\d+){1,3}$' -or $versionNueva -notmatch '^\d+(?:\.\d+){1,3}$') {
+  throw 'Escribe las versiones de Quarto con el formato 1.11.9.'
+}
+$vieja = [IO.Path]::GetFullPath($carpetaAntigua).TrimEnd('\')
+$nueva = [IO.Path]::GetFullPath($carpetaNueva).TrimEnd('\')
+if ((Split-Path -Leaf $vieja) -ine "Quarto-$versionAntigua" -or (Split-Path -Leaf $nueva) -ine "Quarto-$versionNueva") {
+  throw 'Las carpetas no se llaman exactamente Quarto-<versión>. Usa el desinstalador oficial.'
+}
+if ($vieja -ieq $nueva -or $vieja.StartsWith($nueva + '\', [StringComparison]::OrdinalIgnoreCase) -or $nueva.StartsWith($vieja + '\', [StringComparison]::OrdinalIgnoreCase)) {
+  throw 'Las carpetas antigua y nueva se comparten o se contienen. No se borró nada.'
+}
+$exeViejo = Get-QuartoExecutable $vieja
+$exeNuevo = Get-QuartoExecutable $nueva
+if (-not $exeViejo -or -not $exeNuevo) { throw 'No encontré quarto.exe en ambas carpetas.' }
+if ((Get-QuartoVersion $exeViejo) -ne $versionAntigua) { throw 'La carpeta antigua no coincide con la versión indicada.' }
+if ((Get-QuartoVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva no pasó la comprobación.' }
+if (@(Get-Process -Name 'quarto' -ErrorAction SilentlyContinue).Count -gt 0) {
+  throw 'Quarto está abierto. Cierra el proceso normalmente y vuelve a intentarlo.'
+}
+foreach ($root in @($vieja, $nueva)) {
+  $item = Get-Item -LiteralPath $root -Force
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "La ruta es un enlace: $root" }
+}
+$confirmacion = Read-Host "Se borrará solo $vieja. Para confirmar, escribe BORRAR QUARTO $versionAntigua"
+if ($confirmacion -cne "BORRAR QUARTO $versionAntigua") { throw 'No coincidió la confirmación. No se borró nada.' }
+if (@(Get-Process -Name 'quarto' -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Quarto se abrió durante la confirmación. No se borró nada.' }
+if ((Get-QuartoVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva cambió durante la confirmación.' }
+Remove-Item -LiteralPath $vieja -Recurse -Force
+if (Test-Path -LiteralPath $vieja) { throw "La carpeta antigua sigue presente: $vieja" }
+if ((Get-QuartoVersion $exeNuevo) -ne $versionNueva) { throw 'La versión nueva dejó de responder. Detente y revisa.' }
+Write-Host "Retiro verificado. Quarto $versionNueva permanece instalado." -ForegroundColor Green
+~~~
+
+La [página oficial de descargas de Quarto](https://quarto.org/docs/download/) ofrece el instalador de Windows. El MCP usa el desinstalador de Windows Installer cuando su registro se puede verificar. No borres una carpeta compartida con la versión nueva.
+
+Si el MCP o estos bloques retiran una carpeta pero Windows todavía muestra una entrada de desinstalación, el estado indicará que quedó un registro. No lo borres desde el Registro de Windows. Abre **Configuración > Aplicaciones > Aplicaciones instaladas** y revisa la entrada; comparte el mensaje de estado si no se puede quitar desde esa pantalla.
 
 ## 7. Verificacion
 
