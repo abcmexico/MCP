@@ -807,7 +807,7 @@ async function downloadOfficialInstaller(component, source) {
 }
 
 async function launchInteractiveInstaller(file, component) {
-  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; if ([Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_COMPONENT') -eq 'quarto') { Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $p + '"')) } else { Start-Process -FilePath $p }";
+  const command = "$p=[Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_TARGET'); if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { exit 2 }; if ([Environment]::GetEnvironmentVariable('MCP_R_LOCAL_UPDATE_COMPONENT') -eq 'quarto') { Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('\"' + $p + '\"')) } else { Start-Process -FilePath $p }";
   const response = await executeProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
     timeoutMs: 10000,
     env: { MCP_R_LOCAL_UPDATE_TARGET: file, MCP_R_LOCAL_UPDATE_COMPONENT: component }
