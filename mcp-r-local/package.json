@@ -1,6 +1,6 @@
 {
   "name": "mcp-r-local",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "private": true,
   "type": "module",
   "description": "MCP local para Codex Desktop, R y RStudio visible.",
