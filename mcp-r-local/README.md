@@ -140,7 +140,7 @@ El instalador:
 2. Conserva todos los demás MCP.
 3. Inserta o reemplaza únicamente [mcp_servers.r].
 4. Se detiene sin modificar el archivo si encuentra bloques duplicados.
-5. Informa la ruta del respaldo y solicita reiniciar Codex Desktop.
+5. Informa la ruta del respaldo y pide confirmación para reiniciar solo el servidor MCP r desde Codex: Configuración > Servidores MCP > Restart.
 
 No necesitas abrir Notepad ni copiar manualmente el bloque.
 
@@ -182,7 +182,7 @@ La ruta y la versión del SDK pueden variar. El diagnóstico también comprueba 
 
 `jsonlite`, `later`, `rstudioapi`, `devtools` y `roxygen2` son requisitos del paquete y se instalan en su biblioteca R privada. La verificación debe incluirlos; si falta alguno, aparecerá `Estado: incompleto`.
 
-Este diagnóstico confirma archivos y configuración local. Para confirmar que RStudio responde al MCP, reinicia Codex Desktop, abre una conversación nueva y solicita:
+Este diagnóstico confirma archivos y configuración local. Para confirmar que RStudio responde al MCP, pide confirmación y reinicia solo el servidor r desde Codex: Configuración > Servidores MCP > Restart. Después, abre una conversación nueva y solicita:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
@@ -319,10 +319,10 @@ Solo después de mi respuesta afirmativa, ejecuta mcp_r_local_update_from_github
 
 Anota el job_id que devuelva la herramienta. Consulta mcp_r_local_update_status con ese job_id hasta que stage sea completed, failed o cancelled. No afirmes que terminó si no recibes completed. Si se abre PowerShell, indícame que elija RESPALDAR o, si decido asumir el riesgo, NO y luego CONTINUAR-SIN-RESPALDO.
 
-Cuando el estado sea completed, dime que reinicie Codex Desktop y después ejecuta mcp_r_local_health_check y rstudio_health_check en una conversación nueva.
+Cuando el estado sea completed, informa la versión instalada, el respaldo y el diagnóstico. Después pregúntame: «¿Confirmas que reinicie solo el servidor MCP r para cargar la actualización?». No lo reinicies antes de mi respuesta. Si confirmo, desde Codex selecciona Configuración > Servidores MCP > Restart en r; esta acción termina el proceso antiguo e inicia el nuevo. Luego, en una conversación nueva, ejecuta mcp_r_local_capabilities y confirma package_version; después ejecuta mcp_r_local_health_check y rstudio_health_check.
 ~~~
 
-La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
+La ventana PowerShell permanece visible para mostrar el progreso y permitir la decisión del respaldo. Codex puede permanecer abierto durante la descarga e instalación. Cierra RStudio antes de iniciar. Al concluir, el proceso MCP anterior sigue activo hasta que confirmes reiniciarlo desde Configuración > Servidores MCP > Restart en r. El actualizador conserva la misma carpeta final y los archivos de entrada y salida; instala de nuevo el CSV estándar desde GitHub.
 
 Para obtener esta herramienta en una instalación que todavía no la incluye, usa primero el procedimiento manual de [actualización desde GitHub](docs/actualizacion-desde-github.md). Después de instalar esta revisión, Codex podrá actualizar las siguientes revisiones con la herramienta.
 
