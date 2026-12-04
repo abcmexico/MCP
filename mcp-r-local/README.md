@@ -219,7 +219,7 @@ Si falta alguna herramienta, valida la copia instalada desde PowerShell ejecutan
 
 El actualizador del MCP sigue disponible por separado: úsalo solo si la persona pide expresamente que Codex realice la actualización.
 
-### Actualizar un componente
+### Actualizar un componente desde Codex (opcional)
 
 Primero pide al agente que compruebe las versiones. No abrirá ningún instalador hasta que confirmes.
 
@@ -265,32 +265,26 @@ Si el agente confirma que puede verificar el instalador y te pide autorización,
 
 **Nota sobre R y RStudio:** la fuente oficial que consulta actualmente el MCP no proporciona una huella SHA-256 que este pueda verificar. Por seguridad, el MCP no abrirá esos instaladores automáticamente. Si los seleccionas, explicará esta limitación y te indicará que los actualices desde [CRAN](https://cran.r-project.org/bin/windows/base/) o [Posit](https://docs.posit.co/ide/user/download.html). Quarto y Julia sí pueden instalarse cuando sus fuentes oficiales entregan una huella válida.
 
-### Actualizar varios componentes
+### Consultar enlaces para varios componentes
 
-Puedes pedir varios en un solo mensaje. Por ejemplo:
+Para comparar las opciones y actualizar por tu cuenta desde los sitios oficiales, pega este texto en Codex:
 
 ~~~text
 Usa exclusivamente el servidor MCP llamado r.
-Quiero actualizar R, RStudio, Quarto y Julia.
-Comprueba primero las versiones instaladas y las estables oficiales.
-Omite lo que ya esté actualizado. Antes de abrir cualquier instalador,
-muéstrame una sola lista con lo que se actualizará y lo que requiere
-actualización manual, y pídeme una única confirmación.
-Después de que confirme, abre los instaladores verificables uno por uno.
-Comprueba el resultado de cada uno antes de abrir el siguiente.
+Ejecuta r_environment_health_check para R, RStudio, Quarto y Julia.
+Presenta una tabla con estas columnas:
+Componente, versión instalada, última versión estable oficial,
+actualización disponible y enlace oficial de descarga/actualización.
+Usa official_download_url como enlace clicable en cada fila.
+Si no se detecta una versión instalada, escribe “No detectable”.
+Si no hay enlace oficial disponible, escribe “No disponible”.
+Distingue “No” de “Desconocido” cuando la consulta oficial esté incompleta.
+No llames r_environment_update ni a ninguna herramienta de instalación.
+No descargues, abras ni instales nada y no me pidas confirmación para instalar.
+Limítate a mostrar la tabla y explicar cualquier comprobación incompleta.
 ~~~
 
-El MCP admite una selección de uno o varios componentes. Para la selección múltiple, el agente usa r_environment_update con components=["r","rstudio","quarto","julia"]; los valores permitidos son r, rstudio, quarto y julia. Conserva component para una sola opción, además de los alias anteriores both y all. Cambia esa lista por los componentes que quieras actualizar.
-
-El proceso es:
-
-1. El agente comprueba versiones oficiales y locales, y omite los componentes que ya están al día.
-2. Te muestra qué instaladores puede verificar y cuáles requieren una actualización manual. Espera una sola confirmación.
-3. Después de tu confirmación, abre cada instalador verificable de forma secuencial. Nunca abre más de uno a la vez.
-4. Mientras instala, el agente consulta r_environment_update_status con el identificador que recibió. Debe seguir consultándolo hasta que complete=true o failed=true; la respuesta running solo significa que el asistente sigue abierto.
-5. El MCP comprueba la versión instalada antes de continuar con el siguiente componente. Si una instalación falla o no se confirma, detiene la secuencia y explica el resultado.
-6. Si hay un instalador verificable de R o RStudio en la secuencia y RStudio está abierto, el MCP se detendrá y pedirá cerrarlo. No cierra procesos por su cuenta.
-7. Al terminar, vuelve a ejecutar r_environment_health_check. Si hubo componentes que requerían actualización manual, el resultado los seguirá mostrando en blocked; complete=true significa que terminó la parte automatizada, no que esos componentes manuales se hayan actualizado.
+El enlace abre la descarga o la página oficial del componente. La comprobación no inicia instalaciones. Para actualizar, abre el enlace y sigue las instrucciones de CRAN, Posit, Quarto o Julia. El agente puede seguir ofreciendo la herramienta de actualización del MCP en un pedido aparte, si se lo solicitas expresamente en lugar de pedir solo la tabla.
 
 
 ## Licencia y responsabilidad
