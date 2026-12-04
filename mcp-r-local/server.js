@@ -960,17 +960,22 @@ async function launchNextEnvironmentInstaller(job) {
     return environmentJobResult(job);
   }
   const next = job.queue.shift();
+  job.current = {
+    component: next.component,
+    installer: next.installer,
+    expected_version: next.expected_version,
+    pid: null,
+    process_started_ticks: null,
+    started_at: new Date().toISOString(),
+    exit_observed_at: null
+  };
+  job.stage = "starting_installer";
+  job.updated_at = new Date().toISOString();
+  await writeEnvironmentUpdateJob(job);
   try {
     const launched = await launchInteractiveInstaller(next.installer, next.component);
-    job.current = {
-      component: next.component,
-      installer: next.installer,
-      expected_version: next.expected_version,
-      pid: launched.pid,
-      process_started_ticks: launched.processStartedTicks,
-      started_at: new Date().toISOString(),
-      exit_observed_at: null
-    };
+    job.current.pid = launched.pid;
+    job.current.process_started_ticks = launched.processStartedTicks;
     job.stage = "running";
     job.updated_at = new Date().toISOString();
     await writeEnvironmentUpdateJob(job);
@@ -1127,6 +1132,16 @@ async function rEnvironmentUpdateStatus(jobId) {
       return { ...environmentJobResult(job), message: "Cierra RStudio para continuar. El MCP no cerrará procesos." };
     }
     return launchNextEnvironmentInstaller(job);
+  }
+
+  if (!job.current.pid || !job.current.process_started_ticks) {
+    job.failed = true;
+    job.stage = "failed";
+    job.error = "El proceso del MCP se interrumpió durante la apertura del instalador. Comprueba si hay un asistente abierto antes de volver a intentarlo.";
+    job.failed_component = job.current.component;
+    job.updated_at = new Date().toISOString();
+    await writeEnvironmentUpdateJob(job);
+    return environmentJobResult(job);
   }
 
   let running;
