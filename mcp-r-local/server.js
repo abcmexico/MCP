@@ -5,7 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildRscriptCandidates, rankRDetections, buildVersionInventory, packageActivationState, compareVersions, managedRuntimeEnvironment, cleanupInstallationId, verifyUninstallerRegistration, installedApplicationRoot } from "./environment-version-utils.js";
+import { buildRscriptCandidates, rankRDetections, buildVersionInventory, packageActivationState, compareVersions, managedRuntimeEnvironment, cleanupInstallationId, verifyUninstallerRegistration, installedApplicationRoot, assessVersionFolderRemoval } from "./environment-version-utils.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -106,12 +106,12 @@ const tools = [
   },
   {
     name: "r_environment_health_check",
-    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; siempre selecciona la más reciente instalada para la sesión administrada, distingue la versión activa y enumera todas las anteriores con el estado de su desinstalador. Después de mostrar la lista, pregunta al usuario cuáles retirar; nunca desinstala aquí.",
+    description: "Verifica versiones oficiales e instaladas de R, RStudio, Quarto y Julia; siempre selecciona la más reciente instalada para la sesión administrada, distingue la versión activa y enumera las anteriores con el método seguro disponible. No retira versiones en este diagnóstico."
     inputSchema: { type: "object", properties: {} }
   },
   {
     name: "r_environment_cleanup",
-    description: "Retira únicamente versiones anteriores elegidas por el usuario, después de confirmación explícita y usando un desinstalador oficial verificado. Nunca borra carpetas de aplicaciones.",
+    description: "Retira versiones anteriores elegidas por el usuario después de confirmación. PowerShell visible usa primero un desinstalador oficial verificado; si no existe, solo borra una carpeta de instalación aislada que haya sido verificada y pide una segunda confirmación escrita en esa ventana."
     inputSchema: {
       type: "object",
       properties: {
@@ -123,7 +123,7 @@ const tools = [
   },
   {
     name: "r_environment_cleanup_status",
-    description: "Consulta el avance del retiro secuencial y confirma desde el registro y la ruta instalada que cada desinstalación terminó.",
+    description: "Consulta el avance del retiro secuencial. Informa complete, failed o cancelled; cada retiro por carpeta requiere confirmación escrita visible en PowerShell.",
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
@@ -132,7 +132,7 @@ const tools = [
   },
   {
     name: "r_environment_update",
-    description: "Comprueba componentes seleccionados y, con una sola confirmación, abre instaladores oficiales verificables en secuencia.",
+    description: "Comprueba componentes seleccionados y, con una confirmación, abre instaladores oficiales verificables en secuencia. Al terminar y verificar, r_environment_update_status presenta una lista única de versiones antiguas y solicita una confirmación para retirarlas."
     inputSchema: {
       type: "object",
       properties: {
@@ -150,7 +150,7 @@ const tools = [
   },
   {
     name: "r_environment_update_status",
-    description: "Consulta y verifica el avance secuencial de una actualización de R, RStudio, Quarto o Julia.",
+    description: "Consulta y verifica la actualización secuencial de R, RStudio, Quarto o Julia. Al terminar, vuelve a inventariar todas las versiones y presenta las opciones de retiro para una sola pregunta de confirmación."
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
@@ -1310,16 +1310,24 @@ async function findCleanupRegistrations() {
 async function buildCleanupCandidates(components, bridge, registrations) {
   const publicCandidates = [];
   const targets = new Map();
+  const componentLabels = { r: "R", rstudio: "RStudio", quarto: "Quarto", julia: "Julia" };
   for (const component of ["r", "rstudio", "quarto", "julia"]) {
     const item = components[component];
+    const installations = item.available_installations || [];
+    const latest = installations.find(entry => entry.version === item.installed_version) || installations[0] || null;
     for (const old of item.older_installations || []) {
       const matches = registrations.entries.filter(entry =>
         entry.component === component && parseVersion(entry.version) === old.version
       );
-      const verified = (old.executable ? matches : []).map(entry => ({
+      const checked = (old.executable ? matches : []).map(entry => ({
         entry,
         check: verifyUninstallerRegistration(entry, component, old, process.platform)
-      })).filter(candidate => candidate.check.verified);
+      }));
+      const verified = checked.filter(candidate => candidate.check.verified);
+      const officialTarget = matches.length === 1 && verified.length === 1 ? verified[0] : null;
+      const folder = officialTarget
+        ? { eligible: false, install_root: null, latest_install_root: null, reason: null }
+        : assessVersionFolderRemoval(component, old, latest, process.platform);
       const cleanupId = cleanupInstallationId(component, old, process.platform);
       const activeInCommand = item.active_version === old.version && item.active_is_highest_installed !== true;
       const activeInRStudio = bridge.active && (
@@ -1330,33 +1338,48 @@ async function buildCleanupCandidates(components, bridge, registrations) {
       const active = activeInCommand || activeInRStudio || item.active_version === old.version;
       let reason = null;
       if (!old.executable) reason = "No se pudo verificar la ruta ejecutable de esta versión.";
-      else if (matches.length === 0) reason = "Windows no registró un desinstalador para esta versión.";
-      else if (matches.length !== 1) reason = "Hay más de un registro para esta versión; se requiere revisión manual.";
-      else if (!verified.length) reason = verifyUninstallerRegistration(matches[0], component, old, process.platform).reason;
+      else if (officialTarget) reason = null;
+      else if (folder.eligible) reason = "No hay un desinstalador oficial verificable; PowerShell puede retirar solo esta carpeta aislada después de una segunda confirmación escrita.";
+      else if (matches.length === 0) reason = "Windows no registró un desinstalador y no se pudo validar una carpeta aislada para retiro: " + folder.reason;
+      else if (matches.length !== 1) reason = "Hay más de un registro de desinstalación; se requiere revisión manual.";
+      else reason = checked[0]?.check.reason || folder.reason || "No hay un método de retiro verificable.";
+
+      const cleanupMethod = officialTarget ? "official_uninstaller" : folder.eligible ? "version_folder" : null;
       const candidate = {
         cleanup_id: cleanupId,
         component,
         version: old.version,
         executable: old.executable,
         detected_via: old.detected_via,
-        latest_installed_version: item.installed_version,
+        latest_installed_version: latest?.version || item.installed_version,
+        latest_executable: latest?.executable || null,
         active,
         active_in_command: activeInCommand,
         active_in_rstudio_session: activeInRStudio,
-        uninstaller_verified: matches.length === 1 && verified.length === 1,
-        uninstaller_method: verified.length === 1 ? verified[0].check.method : null,
-        unavailable_reason: reason
+        cleanup_available: Boolean(cleanupMethod),
+        removal_method: cleanupMethod,
+        uninstaller_verified: Boolean(officialTarget),
+        uninstaller_method: officialTarget ? officialTarget.check.method : null,
+        manual_folder_removal_available: !officialTarget && folder.eligible,
+        manual_folder_path: !officialTarget && folder.eligible ? folder.install_root : null,
+        manual_confirmation_required: !officialTarget && folder.eligible,
+        unavailable_reason: cleanupMethod ? null : reason,
+        removal_note: reason
       };
       publicCandidates.push(candidate);
-      if (candidate.uninstaller_verified) {
-        const entry = verified[0].entry;
+
+      if (officialTarget) {
+        const entry = officialTarget.entry;
         targets.set(cleanupId, {
           cleanup_id: cleanupId,
           component,
           version: old.version,
-          latest_version: item.installed_version,
+          latest_version: latest?.version || item.installed_version,
           executable: old.executable,
+          latest_executable: latest?.executable || null,
           install_root: installedApplicationRoot(component, old.executable),
+          latest_install_root: latest?.executable ? installedApplicationRoot(component, latest.executable) : null,
+          removal_method: "official_uninstaller",
           display_name: entry.display_name,
           publisher: entry.publisher,
           registry_key: entry.registry_key,
@@ -1365,19 +1388,48 @@ async function buildCleanupCandidates(components, bridge, registrations) {
           product_code: entry.product_code,
           uninstall_string: entry.uninstall_string
         });
+      } else if (folder.eligible) {
+        targets.set(cleanupId, {
+          cleanup_id: cleanupId,
+          component,
+          version: old.version,
+          latest_version: latest.version,
+          executable: old.executable,
+          latest_executable: latest.executable,
+          install_root: folder.install_root,
+          latest_install_root: folder.latest_install_root,
+          removal_method: "version_folder",
+          display_name: componentLabels[component] + " " + old.version,
+          publisher: null,
+          registry_key: null,
+          install_location: folder.install_root,
+          windows_installer: false,
+          product_code: null,
+          uninstall_string: null
+        });
       }
     }
     item.older_installations = (item.older_installations || []).map(old => {
       const candidate = publicCandidates.find(entry => entry.component === component && entry.version === old.version && entry.executable === old.executable);
-      return { ...old, cleanup_id: candidate?.cleanup_id || null, uninstaller_verified: candidate?.uninstaller_verified || false, uninstaller_method: candidate?.uninstaller_method || null, unavailable_reason: candidate?.unavailable_reason || null };
+      return {
+        ...old,
+        cleanup_id: candidate?.cleanup_id || null,
+        cleanup_available: candidate?.cleanup_available || false,
+        removal_method: candidate?.removal_method || null,
+        uninstaller_verified: candidate?.uninstaller_verified || false,
+        uninstaller_method: candidate?.uninstaller_method || null,
+        manual_folder_removal_available: candidate?.manual_folder_removal_available || false,
+        manual_folder_path: candidate?.manual_folder_path || null,
+        manual_confirmation_required: candidate?.manual_confirmation_required || false,
+        unavailable_reason: candidate?.unavailable_reason || null
+      };
     });
     item.cleanup_next_action = item.older_installations.length
-      ? "Usa siempre la versión instalada más reciente. Muestra todas las versiones anteriores en una sola lista y pregunta cuáles retirar. Solo después de una confirmación explícita, llama r_environment_cleanup con sus cleanup_id. Si un desinstalador no está verificado, detente y guía al usuario a Aplicaciones de Windows."
+      ? "Tras verificar la versión nueva, muestra en una sola lista todas las versiones anteriores. Pregunta cuáles retirar. Para un desinstalador oficial verificado basta esa confirmación; si se usará una carpeta aislada, informa su ruta y aclara que la ventana PowerShell pedirá una segunda confirmación escrita. No inicies retiros sin el sí del usuario."
       : null;
   }
   return { candidates: publicCandidates, targets };
 }
-
 function cleanupJobFile(jobId) {
   return path.join(runtimeRoot, "environment-cleanup-" + jobId + ".json");
 }
@@ -1417,7 +1469,6 @@ async function startEnvironmentCleanup(args = {}) {
     return { ok: false, stage: "invalid_selection", message: "selected_installations debe contener los cleanup_id elegidos, sin repeticiones." };
   }
   const status = await environmentStatus({ includeCleanupTargets: true });
-  if (status.cleanup_inventory_error) return { ok: false, stage: "uninstaller_inventory_failed", message: "No se pudo verificar el registro de desinstaladores; no se modificó nada.", error: status.cleanup_inventory_error };
   const built = { candidates: status.cleanup_candidates, targets: new Map(Object.entries(status.cleanup_targets || {})) };
   const unknown = ids.filter(id => !built.targets.has(id));
   if (unknown.length) return {
@@ -1427,7 +1478,15 @@ async function startEnvironmentCleanup(args = {}) {
     unavailable: built.candidates.filter(item => unknown.includes(item.cleanup_id))
   };
   const selected = ids.map(id => built.targets.get(id));
-  const activeRStudio = status.rstudio.process_state.any_running;
+  if (status.cleanup_inventory_error && selected.some(target => target.removal_method !== "version_folder")) {
+    return {
+      ok: false,
+      stage: "uninstaller_inventory_failed",
+      message: "No se pudo verificar el inventario de desinstaladores. Solo se permite continuar con candidatos de carpeta aislada, cuya ruta aparecerá en PowerShell y que exigirán una segunda confirmación escrita.",
+      error: status.cleanup_inventory_error
+    };
+  }
+  const activeRStudio = Boolean(status.rstudio_process_state?.any_running);
   const requiresRStudioRestart = selected.some(target =>
     (target.component === "r" && status.rstudio_session?.r_version === target.version) ||
     (target.component === "rstudio" && status.components.rstudio.active_version === target.version) ||
@@ -1440,8 +1499,8 @@ async function startEnvironmentCleanup(args = {}) {
       ok: false,
       stage: "active_session_requires_confirmation",
       requires_confirmation: true,
-      message: "Una versión elegida está activa en RStudio. No se puede desinstalar mientras la sesión la usa. Pide permiso para cerrar la ventana visible y abrir una sesión administrada con las versiones más recientes; después vuelve a confirmar el retiro.",
-      rstudio: status.rstudio,
+      message: "Una versión elegida está activa o no se puede identificar dentro de RStudio. No se abrió PowerShell ni se cerraron procesos. Pide al usuario que guarde su trabajo y autorice el cierre normal; después inicia una sesión administrada con las versiones más recientes, vuelve a comprobar el entorno y solicita otra confirmación para retirar.",
+      rstudio_process_state: status.rstudio_process_state,
       rstudio_session: status.rstudio_session
     };
   }
@@ -1476,7 +1535,7 @@ async function startEnvironmentCleanup(args = {}) {
     job_id: jobId,
     process_id: pid,
     selected: selected.map(({ component, version, display_name }) => ({ component, version, display_name })),
-    message: "Se abrió PowerShell visible. Ejecutará los desinstaladores oficiales en secuencia, verificará cada retiro y se detendrá si una comprobación falla. Consulta r_environment_cleanup_status hasta complete=true o failed=true."
+    message: "Se abrió PowerShell visible. Ejecutará los desinstaladores oficiales verificados en secuencia; para cada carpeta aislada mostrará la ruta exacta y exigirá una segunda confirmación escrita. Verificará cada retiro y se detendrá si una comprobación falla. Consulta r_environment_cleanup_status hasta complete=true, failed=true o cancelled=true."
   };
 }
 
@@ -1484,7 +1543,7 @@ async function environmentCleanupStatus(jobId) {
   if (!/^[a-f0-9-]{36}$/i.test(String(jobId || ""))) return { ok: false, stage: "invalid_job_id" };
   try {
     const state = JSON.parse(await fs.readFile(cleanupJobFile(String(jobId).toLowerCase()), "utf8"));
-    if (state.complete !== true && state.failed !== true) {
+    if (state.complete !== true && state.failed !== true && state.cancelled !== true) {
       try {
         const processInfo = JSON.parse(await fs.readFile(cleanupProcessFile(String(jobId).toLowerCase()), "utf8"));
         const current = await windowsProcessIdentity(processInfo.pid);
@@ -1497,7 +1556,7 @@ async function environmentCleanupStatus(jobId) {
         }
       } catch {}
     }
-    return { ok: true, ...state, complete: state.complete === true, failed: state.failed === true, log_path: cleanupJobFile(String(jobId).toLowerCase()) + ".log" };
+    return { ok: true, ...state, complete: state.complete === true, failed: state.failed === true, cancelled: state.cancelled === true, log_path: cleanupJobFile(String(jobId).toLowerCase()) + ".log" };
   } catch (error) {
     if (error.code === "ENOENT") {
       try {
@@ -1607,7 +1666,7 @@ async function environmentStatus(options = {}) {
       cleanup_recommended: inventory.cleanup_recommended,
       cleanup_requires_confirmation: inventory.cleanup_requires_confirmation,
       cleanup_next_action: inventory.cleanup_recommended
-        ? "Usa la versión instalada más reciente. Presenta todas las anteriores juntas y pregunta cuáles retirar. Solo después de confirmación explícita usa r_environment_cleanup; nunca borres carpetas manualmente."
+        ? "Después de una actualización verificada, muestra todas las versiones anteriores en una sola lista y pregunta cuáles retirar. PowerShell visible usa un desinstalador oficial verificado; si no existe, solo puede borrar una carpeta aislada y pedirá una segunda confirmación escrita."
         : null,
       update_available: comparisonKnown ? compareVersions(item.version, latestItem.version) < 0 : null,
       version_check_status: !latestItem?.version
@@ -1674,6 +1733,7 @@ async function environmentStatus(options = {}) {
     tested_reference: testedCompatibility,
     components,
     rstudio_session: rstudioSession,
+    rstudio_process_state: rstudioProcesses,
     managed_runtime_selection: managedRuntimeSelection,
     quarto_julia_selection: {
       executable: managedSessionActive ? rstudioSession.quarto_julia || null : julia.active_executable || null,
@@ -1692,8 +1752,10 @@ async function environmentStatus(options = {}) {
     cleanup_requires_confirmation: cleanupInventory.candidates.length > 0,
     cleanup_can_proceed_without_manual_steps: cleanupInventory.candidates.some(item => item.uninstaller_verified),
     cleanup_next_action: cleanupInventory.candidates.length
-      ? "Muestra las versiones anteriores de R, RStudio, Quarto y Julia juntas. Recomienda conservar la más reciente; pregunta cuáles retirar. Solo después de la confirmación explícita usa r_environment_cleanup."
+      ? "Después de verificar la actualización, muestra una sola lista con todas las versiones anteriores de R, RStudio, Quarto y Julia. Pregunta cuáles retirar. Para carpeta aislada, informa la ruta y que PowerShell solicitará una segunda confirmación escrita."
       : null,
+    cleanup_requires_second_confirmation: cleanupInventory.candidates.some(item => item.manual_confirmation_required),
+    cleanup_manual_folder_candidates: cleanupInventory.candidates.filter(item => item.manual_folder_removal_available),
     updates_available: Object.values(components).filter(item => item.update_available === true).map(item => item),
     update_supported_components: ["r", "rstudio", "quarto", "julia"],
     requires_confirmation_for_update: Object.values(components).some(item => item.update_available === true)
@@ -1793,6 +1855,47 @@ async function readActiveEnvironmentUpdate() {
   }
 }
 
+function postUpdateCleanupSummary(status) {
+  const candidates = status.cleanup_candidates || [];
+  const inventoryError = status.cleanup_inventory_error || null;
+  if (inventoryError) {
+    return {
+      inventory_checked: false,
+      required: candidates.length ? true : null,
+      candidates,
+      inventory_error: inventoryError,
+      message: candidates.length
+        ? "La actualización se verificó y se detectaron versiones anteriores. La consulta del Registro de desinstalación quedó incompleta; muestra la lista, marca el método de retiro como no verificado y no afirmes que el inventario de desinstaladores está completo."
+        : "La actualización se verificó, pero no se pudo completar el inventario. No afirmes que no existen versiones anteriores."
+    };
+  }
+  return {
+    inventory_checked: true,
+    required: candidates.length > 0,
+    candidates,
+    message: candidates.length
+      ? "La actualización se verificó. Muestra todas las versiones anteriores de R, RStudio, Quarto y Julia en una sola lista y pregunta cuáles retirar. No llames r_environment_cleanup hasta recibir una confirmación explícita."
+      : "La actualización se verificó y no se detectaron versiones anteriores para retirar."
+  };
+}
+
+async function environmentJobResultWithPostUpdateCleanup(job) {
+  const result = environmentJobResult(job);
+  if (!job.complete || job.failed) return result;
+  try {
+    result.post_update_cleanup = postUpdateCleanupSummary(await environmentStatus());
+  } catch (error) {
+    result.post_update_cleanup = {
+      inventory_checked: false,
+      required: null,
+      candidates: [],
+      error: String(error.message || error),
+      message: "La actualización se verificó, pero no se pudo inventariar las versiones antiguas. No informes que no existen."
+    };
+  }
+  return result;
+}
+
 function environmentJobResult(job) {
   return {
     ok: !job.failed,
@@ -1846,7 +1949,7 @@ async function launchNextEnvironmentInstaller(job) {
     job.stage = job.blocked.length ? "completed_with_manual_items" : "completed";
     job.updated_at = new Date().toISOString();
     await writeEnvironmentUpdateJob(job);
-    return environmentJobResult(job);
+    return environmentJobResultWithPostUpdateCleanup(job);
   }
   const next = job.queue.shift();
   job.current = {
@@ -1918,7 +2021,8 @@ async function updateEnvironment(args = {}) {
     complete: true,
     failed: false,
     skipped_up_to_date: skippedUpToDate,
-    status
+    status,
+    post_update_cleanup: postUpdateCleanupSummary(status)
   };
 
   const canVerifyInstaller = name => {
@@ -2010,7 +2114,7 @@ async function updateEnvironment(args = {}) {
 async function rEnvironmentUpdateStatus(jobId) {
   const job = await readEnvironmentUpdateJob(String(jobId || "").toLowerCase());
   if (!job) return { ok: false, stage: "not_found", job_id: jobId || null, complete: false, failed: false };
-  if (job.complete || job.failed) return environmentJobResult(job);
+  if (job.complete || job.failed) return environmentJobResultWithPostUpdateCleanup(job);
 
   if (!job.current) {
     const next = job.queue[0];
@@ -2076,7 +2180,7 @@ async function rEnvironmentUpdateStatus(jobId) {
       job.complete = true;
       job.stage = job.blocked.length ? "completed_with_manual_items" : "completed";
       await writeEnvironmentUpdateJob(job);
-      return environmentJobResult(job);
+      return environmentJobResultWithPostUpdateCleanup(job);
     }
     const next = job.queue[0];
     if (["r", "rstudio"].includes(next.component) && (await processState()).any_running) {
