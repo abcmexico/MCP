@@ -66,25 +66,58 @@ if (-not $rstudioPath) { throw 'No se encontro rstudio.exe.' }
 
 
 $rscriptPath = $null
+$rscriptCandidates = @()
+if ($env:RSCRIPT) {
+  $configuredRscript = ([string]$env:RSCRIPT).Trim().Trim([char]34).Trim([char]39)
+  if ($configuredRscript) { $rscriptCandidates += $configuredRscript }
+}
+if ($env:R_HOME) {
+  $rscriptCandidates += Join-Path $env:R_HOME 'bin\x64\Rscript.exe'
+  $rscriptCandidates += Join-Path $env:R_HOME 'bin\Rscript.exe'
+}
 $command = Get-Command Rscript -ErrorAction SilentlyContinue
-if ($command) {
-  $rscriptPath = $command.Source
-} else {
-  $roots = @()
-  $pf = [Environment]::GetFolderPath('ProgramFiles')
-  if ($pf) { $roots += Join-Path $pf 'R' }
-  $pfx86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-  if ($pfx86) { $roots += Join-Path $pfx86 'R' }
-  $candidates = foreach ($root in $roots) {
-    if (Test-Path -LiteralPath $root) {
-      Get-ChildItem -LiteralPath $root -Filter Rscript.exe -File -Recurse -ErrorAction SilentlyContinue
+if ($command -and $command.Source) { $rscriptCandidates += $command.Source }
+try {
+  foreach ($candidate in @(& where.exe Rscript.exe 2>$null)) {
+    if ($candidate) { $rscriptCandidates += [string]$candidate }
+  }
+} catch {}
+
+$programRoots = @(
+  [Environment]::GetFolderPath('ProgramFiles'),
+  [Environment]::GetEnvironmentVariable('ProgramW6432'),
+  [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+) | Where-Object { $_ } | Select-Object -Unique
+foreach ($programRoot in $programRoots) {
+  $rRoot = Join-Path $programRoot 'R'
+  if (Test-Path -LiteralPath $rRoot -PathType Container) {
+    foreach ($installation in (Get-ChildItem -LiteralPath $rRoot -Directory -ErrorAction SilentlyContinue)) {
+      $rscriptCandidates += Join-Path $installation.FullName 'bin\x64\Rscript.exe'
+      $rscriptCandidates += Join-Path $installation.FullName 'bin\Rscript.exe'
     }
   }
-  $selected = $candidates | Where-Object FullName -Match '\\bin\\x64\\Rscript.exe$' | Select-Object -First 1
-  if (-not $selected) { $selected = $candidates | Select-Object -First 1 }
-  if ($selected) { $rscriptPath = $selected.FullName }
 }
-if (-not $rscriptPath) { throw 'No se encontro Rscript.exe.' }
+
+$rscriptRecords = @(
+  foreach ($candidate in ($rscriptCandidates | Where-Object { $_ } | Select-Object -Unique)) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+      $versionText = (& $candidate --version 2>&1 | Out-String).Trim()
+      if ($LASTEXITCODE -eq 0) {
+        $versionMatch = [regex]::Match($versionText, '(?<!\d)(\d+\.\d+\.\d+)(?!\d)')
+        if ($versionMatch.Success) {
+          [PSCustomObject]@{
+            Path = $candidate
+            Version = [version]$versionMatch.Groups[1].Value
+          }
+        }
+      }
+    }
+  }
+)
+$selectedR = $rscriptRecords | Sort-Object -Property @{ Expression = { $_.Version }; Descending = $true } | Select-Object -First 1
+if ($selectedR) { $rscriptPath = $selectedR.Path }
+if (-not $rscriptPath) { throw 'No se encontro un Rscript.exe utilizable en PATH, R_HOME o las ubicaciones estandar de Windows.' }
+Write-Host "Rscript seleccionado: $rscriptPath (R $($selectedR.Version))" -ForegroundColor Green
 
 $chatgptOptions = @(
   (Join-Path $env:USERPROFILE 'OneDrive\Documentos\ChatGPT'),

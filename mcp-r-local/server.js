@@ -508,8 +508,10 @@ async function findRStudio() {
 
 async function findRscript() {
   const candidates = [];
-  if (process.env.RSCRIPT) candidates.push(process.env.RSCRIPT);
+  const configured = String(process.env.RSCRIPT || "").trim().replace(/^["']|["']$/g, "");
+  if (configured) candidates.push(configured);
   if (process.env.R_HOME) {
+    candidates.push(path.join(process.env.R_HOME, "bin", "x64", "Rscript.exe"));
     candidates.push(path.join(process.env.R_HOME, "bin", "Rscript.exe"));
     candidates.push(path.join(process.env.R_HOME, "bin", "Rscript"));
   }
@@ -519,7 +521,15 @@ async function findRscript() {
       return candidate;
     } catch {}
   }
-  return process.platform === "win32" ? "Rscript.exe" : "Rscript";
+  if (process.platform === "win32") {
+    try {
+      const response = await executeProcess("where.exe", ["Rscript.exe"], { timeoutMs: 5000 });
+      const found = response.stdout.split(/\r?\n/).map(value => value.trim()).find(Boolean);
+      if (response.code === 0 && found) return found;
+    } catch {}
+    return "Rscript.exe";
+  }
+  return "Rscript";
 }
 
 function parseVersion(text) {
@@ -537,22 +547,127 @@ function compareVersions(left, right) {
   return 0;
 }
 
-async function detectRVersion() {
-  const executable = await findRscript();
-  try {
-    const response = await executeProcess(executable, ["--version"], { timeoutMs: 10000 });
-    const raw = [response.stdout, response.stderr].join("\n").trim();
-    return {
-      installed: response.code === 0,
-      executable,
-      version: parseVersion(raw),
-      raw: raw.slice(0, 300)
-    };
-  } catch (error) {
-    return { installed: false, executable, version: null, error: error.message };
-  }
+function cleanRExecutable(value) {
+  let cleaned = String(value || "").trim();
+  if (cleaned.length >= 2 && cleaned.startsWith('"') && cleaned.endsWith('"')) cleaned = cleaned.slice(1, -1);
+  if (cleaned.length >= 2 && cleaned.startsWith("'") && cleaned.endsWith("'")) cleaned = cleaned.slice(1, -1);
+  return cleaned;
 }
 
+function sameRExecutable(left, right) {
+  if (!left || !right) return false;
+  return path.resolve(cleanRExecutable(left)).toLowerCase() === path.resolve(cleanRExecutable(right)).toLowerCase();
+}
+
+function activeRSource(executable) {
+  if (process.env.RSCRIPT && sameRExecutable(executable, process.env.RSCRIPT)) return "RSCRIPT";
+  if (process.env.R_HOME) {
+    const homeCandidates = [
+      path.join(process.env.R_HOME, "bin", "x64", "Rscript.exe"),
+      path.join(process.env.R_HOME, "bin", "Rscript.exe"),
+      path.join(process.env.R_HOME, "bin", "Rscript")
+    ];
+    if (homeCandidates.some(candidate => sameRExecutable(executable, candidate))) return "R_HOME";
+  }
+  return "PATH";
+}
+
+async function findRInstallationCandidates(activeExecutable) {
+  const candidates = [];
+  const seen = new Set();
+  const add = (value, detectedVia) => {
+    const executable = cleanRExecutable(value);
+    if (!executable) return;
+    const key = path.resolve(executable).toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ executable, detected_via: detectedVia });
+  };
+
+  const activeSource = activeRSource(activeExecutable);
+  add(activeExecutable, activeSource);
+  if (process.env.RSCRIPT) add(process.env.RSCRIPT, "RSCRIPT");
+  if (process.env.R_HOME) {
+    add(path.join(process.env.R_HOME, "bin", "x64", "Rscript.exe"), "R_HOME");
+    add(path.join(process.env.R_HOME, "bin", "Rscript.exe"), "R_HOME");
+    add(path.join(process.env.R_HOME, "bin", "Rscript"), "R_HOME");
+  }
+
+  if (process.platform === "win32") {
+    for (const programRoot of windowsProgramRoots()) {
+      const rRoot = path.join(programRoot, "R");
+      let entries = [];
+      try {
+        entries = await fs.readdir(rRoot, { withFileTypes: true });
+      } catch {}
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        add(path.join(rRoot, entry.name, "bin", "x64", "Rscript.exe"), "standard_install_location");
+        add(path.join(rRoot, entry.name, "bin", "Rscript.exe"), "standard_install_location");
+      }
+    }
+    try {
+      const response = await executeProcess("where.exe", ["Rscript.exe"], { timeoutMs: 5000 });
+      if (response.code === 0) {
+        for (const candidate of response.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
+          add(candidate, "PATH");
+        }
+      }
+    } catch {}
+  } else {
+    add("Rscript", "PATH");
+  }
+  return { candidates, activeSource };
+}
+
+async function detectRVersion() {
+  const activeExecutable = await findRscript();
+  const { candidates, activeSource } = await findRInstallationCandidates(activeExecutable);
+  const detections = [];
+  const seen = new Set();
+
+  for (const candidate of candidates) {
+    const key = path.resolve(candidate.executable).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (candidate.executable !== activeExecutable && !(await isExecutableFile(candidate.executable))) continue;
+    const detected = await detectCommand(candidate.executable);
+    if (detected.installed) {
+      detections.push({
+        ...detected,
+        executable: candidate.executable,
+        detected_via: candidate.detected_via,
+        is_active: sameRExecutable(candidate.executable, activeExecutable)
+      });
+    }
+  }
+
+  const ordered = [...detections].sort((left, right) =>
+    compareVersions(right.version, left.version) || Number(right.is_active) - Number(left.is_active)
+  );
+  const selected = ordered.find(item => item.version) || ordered[0] || null;
+  const active = detections.find(item => item.is_active) || null;
+  const availableInstallations = ordered.map(item => ({
+    version: item.version || null,
+    executable: item.executable,
+    detected_via: item.detected_via,
+    active: item.is_active
+  }));
+
+  return {
+    installed: detections.length > 0,
+    executable: active?.executable || selected?.executable || activeExecutable,
+    version: selected?.version || null,
+    raw: selected?.raw || "",
+    detected_via: selected?.detected_via || null,
+    active_version: active?.version || null,
+    active_executable: active?.executable || activeExecutable,
+    active_source: active?.detected_via || activeSource,
+    active_is_highest_installed: Boolean(active?.version && selected?.version && compareVersions(active.version, selected.version) === 0),
+    available_installations: availableInstallations,
+    ...(detections.length === 0 ? { error: "No se detectó un Rscript ejecutable en RSCRIPT, R_HOME, PATH ni las ubicaciones estándar de Windows." } : {})
+  };
+}
 async function detectRStudioVersion(executable) {
   if (!executable || process.platform !== "win32") {
     return { installed: Boolean(executable), executable, version: null };
@@ -1039,6 +1154,13 @@ async function environmentStatus() {
       latest_stable: latestItem?.version || null,
       official_download_url: latestItem?.download_page_url || latestItem?.url || null,
       detected_via: item.detected_via || null,
+      ...(name === "r" ? {
+        active_version: item.active_version || null,
+        active_executable: item.active_executable || null,
+        active_source: item.active_source || null,
+        active_is_highest_installed: item.active_is_highest_installed ?? null,
+        available_installations: item.available_installations || []
+      } : {}),
       ...(name === "julia" ? {
         active_version: item.active_version || null,
         active_executable: item.active_executable || null,
