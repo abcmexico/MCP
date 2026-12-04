@@ -94,7 +94,7 @@ const tools = [
   },
   {
     name: "mcp_r_local_capabilities",
-    description: "Lista capacidades del MCP local.",
+    description: "Lista capacidades y compara la version cargada con la version instalada en disco; si difieren, solicita confirmacion antes de reiniciar r.",
     inputSchema: { type: "object", properties: {} }
   },
   {
