@@ -1,6 +1,6 @@
 {
   "name": "mcp-r-local",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "required_files": [
     "package.json",
     "package-lock.json",
@@ -17,7 +17,9 @@
     "DISCLAIMER.md",
     "LICENSE",
     "docs/actualizacion-desde-github.md",
-    "actualizar-desde-github.ps1"
+    "actualizar-desde-github.ps1",
+    "environment-version-utils.js",
+    "tests/environment-version-utils.test.mjs"
   ],
   "compatibility_reference": {
     "r": "4.6.1",
