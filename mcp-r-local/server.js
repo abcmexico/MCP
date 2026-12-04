@@ -73,7 +73,7 @@ const tools = [
 
   {
     name: "mcp_r_local_update_from_github",
-    description: "Descarga main desde abcmexico/MCP en PowerShell visible. Exige confirmación para actualizar; al terminar, el agente pedirá otra confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
+    description: "Actualiza mcp-r-local en PowerShell visible. Tras stage completed, informa versiones cargada e instalada, y pide confirmación antes de que Codex termine el proceso anterior e inicie la nueva versión de r.",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,7 +85,7 @@ const tools = [
   },
   {
     name: "mcp_r_local_update_status",
-    description: "Consulta el progreso y estado final de la actualización. Si stage es completed, pide confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
+    description: "Consulta el progreso, compara la versión cargada con la instalada y, si stage es completed, requiere confirmación antes de reiniciar solo el servidor MCP r.",
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
@@ -238,6 +238,31 @@ function result(value, isError = false) {
     isError,
     content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }]
   };
+}
+
+async function packageActivationStatus() {
+  try {
+    const diskPackage = JSON.parse(await fs.readFile(path.join(packageRoot, "package.json"), "utf8"));
+    const installedVersion = typeof diskPackage.version === "string" ? diskPackage.version : null;
+    const activationRequired = Boolean(installedVersion && installedVersion !== packageVersion);
+    return {
+      loaded_package_version: packageVersion,
+      installed_package_version: installedVersion,
+      activation_required: activationRequired,
+      activation_confirmation_required: activationRequired,
+      activation_next_action: activationRequired
+        ? "Informa la versión cargada y la instalada. Pregunta si autoriza reiniciar solo el servidor MCP r; después de confirmar, usa Codex > Configuración > Servidores MCP > Restart. No termines el proceso con PowerShell."
+        : null
+    };
+  } catch (error) {
+    return {
+      loaded_package_version: packageVersion,
+      installed_package_version: null,
+      activation_required: null,
+      activation_confirmation_required: false,
+      activation_error: String(error.message || error)
+    };
+  }
 }
 
 function resolveInside(root, value) {
@@ -452,7 +477,20 @@ async function startMcpGithubUpdate(repositoryUrl, confirm) {
 async function mcpGithubUpdateStatus(jobId) {
   const state = await readMcpUpdateJob(jobId);
   if (!state) return { ok: false, stage: "not_found", message: "No se encontró ese trabajo de actualización en este usuario de Windows." };
-  return { ok: true, ...state };
+  const installedVersion = state.installed_version || (await packageActivationStatus()).installed_package_version;
+  const activationRequired = state.stage === "completed";
+  return {
+    ok: true,
+    ...state,
+    loaded_package_version: packageVersion,
+    installed_package_version: installedVersion || null,
+    version_mismatch: Boolean(installedVersion && installedVersion !== packageVersion),
+    activation_required: activationRequired,
+    activation_confirmation_required: activationRequired,
+    activation_next_action: activationRequired
+      ? "La actualización terminó. Informa la versión cargada y la instalada; pregunta si autoriza terminar la instancia anterior y reiniciar solo r. No reinicies antes del sí."
+      : null
+  };
 }
 
 
@@ -1656,6 +1694,7 @@ async function health() {
     package_name: "mcp-r-local",
     package_version: packageVersion,
     package_root: packageRoot,
+    activation: await packageActivationStatus(),
     installation_ok: Object.values(files).every(Boolean),
     required_files: files,
     codex: await codexConfig(),
@@ -1882,15 +1921,19 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
       return result(status, !status.ok && status.stage !== "not_found");
     }
     if (name === "mcp_r_local_health_check") return result(await health());
-    if (name === "mcp_r_local_capabilities") return result({
-      ok: true,
-      server_name: "r",
-      package_name: "mcp-r-local",
-      package_version: packageVersion,
-      modes: ["rstudio_visible"],
-      visible_console_contract: "rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)",
-      tools: tools.map(tool => tool.name)
-    });
+    if (name === "mcp_r_local_capabilities") {
+      const activation = await packageActivationStatus();
+      return result({
+        ok: true,
+        server_name: "r",
+        package_name: "mcp-r-local",
+        package_version: packageVersion,
+        ...activation,
+        modes: ["rstudio_visible"],
+        visible_console_contract: "rstudioapi::sendToConsole(code, execute=TRUE, echo=TRUE)",
+        tools: tools.map(tool => tool.name)
+      });
+    }
     if (name === "rstudio_health_check") return result((await health()).rstudio);
     if (name === "r_environment_health_check") return result(await environmentStatus());
     if (name === "r_environment_update") {
