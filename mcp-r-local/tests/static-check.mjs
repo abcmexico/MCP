@@ -110,7 +110,7 @@ const missing = [
   ...["@modelcontextprotocol/inspector", "--cli", "tools/list", "No ejecuta herramientas R"].filter(item => !inspector.includes(item))
 ];
 if (packageJson.version !== manifest.version) missing.push("La versión de package.json no coincide con manifest.json");
-if (packageJson.version !== "0.8.15") missing.push("La versión objetivo esperada es 0.8.15");
+if (packageJson.version !== "0.8.16") missing.push("La versión objetivo esperada es 0.8.16");
 if (!manifest.required_files.includes("cleanup-older-versions.ps1")) missing.push("El manifiesto debe incluir el script de retiro verificado");
 if (!manifest.required_files.includes("runtime-tool-utils.ps1")) missing.push("El manifiesto debe incluir el detector de rutas runtime");
 if (missing.length) {
