@@ -41,7 +41,7 @@ const bridgeRequired = [
 
 const missing = [
   ...serverRequired.filter(item => !server.includes(item)),
-  ...['NODE_USE_SYSTEM_CA = "1"', "Node.js 22.19.0+", "24.6.0+"].filter(item => !installer.includes(item)),
+  ...['NODE_USE_SYSTEM_CA = "1"', "22.19.0+", "24.6.0+"].filter(item => !installer.includes(item)),
   ...bridgeRequired.filter(item => !bridge.includes(item)),
   ...["@modelcontextprotocol/inspector", "--cli", "tools/list", "No ejecuta herramientas R"].filter(item => !inspector.includes(item))
 ];
