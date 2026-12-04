@@ -73,7 +73,7 @@ const tools = [
 
   {
     name: "mcp_r_local_update_from_github",
-    description: "Descarga main desde abcmexico/MCP en PowerShell visible. Exige confirmación para actualizar; al terminar, el agente pedirá otra confirmación antes de reiniciar solo el servidor MCP r desde Codex.",
+    description: "Descarga main desde abcmexico/MCP en PowerShell visible. Exige confirmación para actualizar; al terminar, el agente pedirá otra confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,7 +85,7 @@ const tools = [
   },
   {
     name: "mcp_r_local_update_status",
-    description: "Consulta el progreso y estado final de la actualización. Si stage es completed, pide confirmación antes de reiniciar solo el servidor MCP r.",
+    description: "Consulta el progreso y estado final de la actualización. Si stage es completed, pide confirmación antes de que Codex termine el proceso MCP r actual e inicie el actualizado.",
     inputSchema: {
       type: "object",
       properties: { job_id: { type: "string", pattern: "^[a-f0-9-]{36}$" } },
