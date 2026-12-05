@@ -16,12 +16,14 @@ Un MCP debe exponer las capacidades de la aplicación integrada y no limitar a C
 
 Para instalar FreeCAD MCP, abre directamente la [guia de instalacion desde GitHub](mcp-freecad-local/docs/instalacion-desde-github.md).
 
-## Licencias de los paquetes existentes
+## Licencia estándar de los MCP vigentes
 
-- [MCP FreeCAD Local](mcp-freecad-local/LICENSE) conserva su licencia MIT y su [aviso sin garantías](mcp-freecad-local/DISCLAIMER.md).
-- [MCP R Local (RStudio)](mcp-r-local/LICENSE) conserva su licencia MIT, su [aviso sin garantías](mcp-r-local/DISCLAIMER.md) y los [avisos del proyecto original](mcp-r-local/UPSTREAM.md).
+**CC BY-NC 4.0** es el estándar de Ernesto MC Flores para sus aportes originales. Consulta la declaración que acompaña a cada paquete:
 
-Los permisos ya otorgados bajo MIT no se sustituyen. Revisa la licencia y el aviso que acompañan cada paquete.
+- [Licencia vigente de MCP FreeCAD Local](mcp-freecad-local/LICENCIA-VIGENTE.md) · [aviso sin garantías](mcp-freecad-local/DISCLAIMER.md).
+- [Licencia vigente de MCP R Local (RStudio)](mcp-r-local/LICENCIA-VIGENTE.md) · [aviso sin garantías](mcp-r-local/DISCLAIMER.md) · [avisos del proyecto original](mcp-r-local/UPSTREAM.md).
+
+MIT sigue disponible para el material que ya se ofrece con esa licencia; el estándar nuevo no retira esos permisos ni cambia las licencias de terceros.
 
 ## Permiso adicional para participantes
 

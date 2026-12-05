@@ -627,7 +627,7 @@ Cada enlace abre una página oficial estable con las opciones vigentes; la tabla
 
 ## Licencia y responsabilidad
 
-El paquete se distribuye bajo la [licencia MIT](LICENSE). El [aviso de responsabilidad](DISCLAIMER.md) explica qué debe revisar la persona usuaria antes de utilizar código, datos o resultados en decisiones o publicaciones.
+Consulta la [licencia vigente](LICENCIA-VIGENTE.md): CC BY-NC 4.0 es el estándar para los aportes originales de Ernesto MC Flores. Los permisos [MIT](LICENSE) previamente otorgados y los [avisos del proyecto original](UPSTREAM.md) se conservan. El [aviso sin garantías](DISCLAIMER.md) explica qué revisar antes de usar datos o resultados.
 
 ## Actualizar mcp-r-local desde GitHub
 

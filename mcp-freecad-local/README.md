@@ -233,8 +233,4 @@ Descarga https://github.com/abcmexico/MCP/archive/refs/heads/main.zip, descompri
 
 Las consultas son de solo lectura por defecto. Las escrituras requieren confirmacion y el destino predeterminado es una copia de trabajo. El MCP no ejecuta Python arbitrario enviado por el modelo.
 
-El codigo se publica bajo MIT. Lee tambien DISCLAIMER.md.
-
-
-
-
+Consulta la [licencia vigente](LICENCIA-VIGENTE.md): CC BY-NC 4.0 es el estándar para los aportes originales de Ernesto MC Flores. Los permisos [MIT](LICENSE) previamente otorgados siguen disponibles. Lee el [aviso sin garantías](DISCLAIMER.md).
