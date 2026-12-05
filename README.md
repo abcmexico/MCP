@@ -15,3 +15,10 @@ Un MCP debe exponer las capacidades de la aplicación integrada y no limitar a C
 - [mcp-r-local](mcp-r-local/README.md): conecta Codex Desktop con una sesión visible de RStudio en Windows 10/11. Incluye instalación, diagnóstico, actualización desde GitHub y prueba con CSV estándar.
 
 Para instalar FreeCAD MCP, abre directamente la [guia de instalacion desde GitHub](mcp-freecad-local/docs/instalacion-desde-github.md).
+
+## Licencias de los paquetes existentes
+
+- [MCP FreeCAD Local](mcp-freecad-local/LICENSE) conserva su licencia MIT y su [aviso sin garantías](mcp-freecad-local/DISCLAIMER.md).
+- [MCP R Local (RStudio)](mcp-r-local/LICENSE) conserva su licencia MIT, su [aviso sin garantías](mcp-r-local/DISCLAIMER.md) y los [avisos del proyecto original](mcp-r-local/UPSTREAM.md).
+
+Los permisos ya otorgados bajo MIT no se sustituyen. Revisa la licencia y el aviso que acompañan cada paquete.
