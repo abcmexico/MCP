@@ -22,3 +22,7 @@ Para instalar FreeCAD MCP, abre directamente la [guia de instalacion desde GitHu
 - [MCP R Local (RStudio)](mcp-r-local/LICENSE) conserva su licencia MIT, su [aviso sin garantías](mcp-r-local/DISCLAIMER.md) y los [avisos del proyecto original](mcp-r-local/UPSTREAM.md).
 
 Los permisos ya otorgados bajo MIT no se sustituyen. Revisa la licencia y el aviso que acompañan cada paquete.
+
+## Permiso adicional para participantes
+
+Si recibiste un MCP de Ernesto MC Flores como parte de uno de sus cursos, consulta el [permiso de uso interno en tu empresa](PERMISO-USO-INTERNO-ALUMNOS.md). No cambia las licencias MIT de las versiones ya publicadas.
