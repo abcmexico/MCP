@@ -26,10 +26,17 @@ public static class DrawioWindowState {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 }
 '@ -ErrorAction SilentlyContinue
-  $processes = @(Get-Process -Name 'Next AI Draw.io' -ErrorAction SilentlyContinue | ForEach-Object {
+  $mainProcesses = @(Get-CimInstance Win32_Process -Filter "Name='Next AI Draw.io.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $sameImage = -not $exe -or ($_.ExecutablePath -and [StringComparer]::OrdinalIgnoreCase.Equals([IO.Path]::GetFullPath([string]$_.ExecutablePath), [IO.Path]::GetFullPath([string]$exe)) )
+    $mainProcess = ([string]$_.CommandLine -notmatch '(?:^|\s)--type=')
+    $sameImage -and $mainProcess
+  })
+  $processes = @($mainProcesses | ForEach-Object {
+    $processId = [int]$_.ProcessId
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
     $visible = $false
-    if ($_.MainWindowHandle -ne 0) { $visible = [DrawioWindowState]::IsWindowVisible($_.MainWindowHandle) }
-    [pscustomobject]@{ pid = $_.Id; executable = $_.Path; window_title = $_.MainWindowTitle; visible = $visible }
+    if ($process -and $process.MainWindowHandle -ne 0) { $visible = [DrawioWindowState]::IsWindowVisible($process.MainWindowHandle) }
+    [pscustomobject]@{ pid = $processId; executable = $_.ExecutablePath; window_title = if ($process) { $process.MainWindowTitle } else { '' }; visible = $visible }
   })
 } catch { }
 $visiblePids = @($processes | Where-Object visible | ForEach-Object pid)

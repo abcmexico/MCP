@@ -90,7 +90,8 @@ async function healthCheck() {
     installed: install.ok === true,
     configured,
     runtime_ready: upstream.ready,
-    integration_active: upstream.ready ? "MCP preview server connected; a browser canvas opens when start_session runs." : false,
+    integration_active: upstream.ready,
+    preview_state: upstream.ready ? "MCP preview server connected; the browser canvas opens when start_session runs." : "unavailable",
     upstream_mcp: upstream,
     desktop,
     next_action: hidden.length
