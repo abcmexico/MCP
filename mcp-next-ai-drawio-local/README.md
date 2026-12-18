@@ -32,6 +32,33 @@ El diagnóstico informa si Next AI Draw.io Desktop está instalado, si hay venta
 - Next AI Draw.io Desktop es opcional. El preview funciona en el navegador sin ella.
 - Conexión a Internet durante la instalación para descargar dependencias npm.
 
+## Probar la rama del PR antes de fusionar
+
+La siguiente prueba instala esta versión preliminar desde la rama del PR. Abre PowerShell y ejecuta:
+
+```powershell
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+$source = Join-Path $downloads 'MCP-next-ai-drawio-prueba'
+New-Item -ItemType Directory -Path $source -Force | Out-Null
+Set-Location -LiteralPath $source
+git clone --depth 1 --single-branch --branch codex/mcp-next-ai-drawio-local https://github.com/abcmexico/MCP.git
+Set-Location -LiteralPath (Join-Path $source 'MCP\mcp-next-ai-drawio-local')
+Set-ExecutionPolicy -Scope Process Bypass
+.\Instalar.ps1
+```
+
+Si ya existe la carpeta de instalación, `Instalar.ps1` pedirá `RESPALDAR` antes de reemplazarla. Si encuentra el registro oficial `drawio`, pedirá `REEMPLAZAR` y guardará una copia de `config.toml`. Revisa el mensaje y responde solo si quieres continuar.
+
+Cuando termine, ejecuta `doctor.ps1` desde la carpeta instalada y reinicia solo el servidor `next-ai-drawio` desde Codex > Configuración > Servidores MCP. En una conversación nueva:
+
+1. Pide `Ejecuta next_ai_drawio_health_check`. Confirma que `installed`, `configured`, `runtime_ready` e `integration_active` sean verdaderos.
+2. Pide un diagrama en lenguaje natural. El preview debe abrirse en el navegador y mostrar el canvas.
+3. En el mismo chat, pide un cambio específico. Confirma que el preview se actualice y que Codex pueda llamar `get_diagram` o `screenshot_diagram`.
+4. Pide exportar a un archivo `.drawio` con nombre nuevo; confirma que el archivo exista y ábrelo en Next AI Draw.io Desktop si quieres revisar la edición manual.
+5. Si el health check reporta PID ocultos, confirma que el MCP no los cierre por sí solo. No pruebes el cierre forzado con trabajo sin guardar.
+
+`npm run check` solo revisa la sintaxis de `server.js`; no valida la conexión real entre Codex, el preview y el navegador.
+
 ## Instalación desde GitHub
 
 Abre PowerShell. Cada bloque es independiente; si aparece un error, detente y conserva el mensaje.
@@ -112,3 +139,4 @@ El actualizador confirma que el servidor MCP no esté activo, solicita confirmac
 ## Licencias
 
 El código original está bajo PolyForm Noncommercial 1.0.0 y la documentación original bajo CC BY-NC 4.0. La dependencia oficial `@next-ai-drawio/mcp-server` conserva su licencia Apache-2.0; consulta [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), [LICENCIA-VIGENTE.md](LICENCIA-VIGENTE.md) y [DISCLAIMER.md](DISCLAIMER.md).
+
