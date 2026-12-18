@@ -13,15 +13,17 @@ Un MCP debe exponer las capacidades de la aplicación integrada y no limitar a C
 
 - [mcp-freecad-local](mcp-freecad-local/README.md): integra Codex Desktop con FreeCAD en Windows 10/11. Incluye instalador, complemento, servidor MCP, BOM y guia para principiantes.
 - [mcp-r-local](mcp-r-local/README.md): conecta Codex Desktop con una sesión visible de RStudio en Windows 10/11. Incluye instalación, diagnóstico, actualización desde GitHub y prueba con CSV estándar.
+- [mcp-next-ai-drawio-local](mcp-next-ai-drawio-local/README.md): permite crear y editar diagramas en lenguaje natural desde Codex y verlos en un preview local del navegador; incluye instalación, diagnóstico y actualización.
 
 Para instalar FreeCAD MCP, abre directamente la [guia de instalacion desde GitHub](mcp-freecad-local/docs/instalacion-desde-github.md).
 
-## Licencia estándar de los MCP vigentes
+## Licencias vigentes de los MCP
 
-**CC BY-NC 4.0** es el estándar de Ernesto MC Flores para sus aportes originales. Consulta la declaración que acompaña a cada paquete:
+Cada paquete declara por separado la licencia del código original, la documentación y los componentes de terceros. Consulta la declaración que acompaña a cada paquete:
 
 - [Licencia vigente de MCP FreeCAD Local](mcp-freecad-local/LICENCIA-VIGENTE.md) · [aviso sin garantías](mcp-freecad-local/DISCLAIMER.md).
 - [Licencia vigente de MCP R Local (RStudio)](mcp-r-local/LICENCIA-VIGENTE.md) · [aviso sin garantías](mcp-r-local/DISCLAIMER.md) · [avisos del proyecto original](mcp-r-local/UPSTREAM.md).
+- [Licencia vigente de MCP Next AI Draw.io Local](mcp-next-ai-drawio-local/LICENCIA-VIGENTE.md) · [aviso sin garantías](mcp-next-ai-drawio-local/DISCLAIMER.md) · [avisos upstream](mcp-next-ai-drawio-local/THIRD-PARTY-NOTICES.md).
 
 MIT sigue disponible para el material que ya se ofrece con esa licencia; el estándar nuevo no retira esos permisos ni cambia las licencias de terceros.
 

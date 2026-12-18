@@ -1,0 +1,21 @@
+{
+  "name": "mcp-next-ai-drawio-local",
+  "display_name": "Next AI Draw.io Local MCP",
+  "version": "0.1.0",
+  "server_name": "next-ai-drawio",
+  "description": "Codex MCP adapter for Next AI Draw.io with a local live preview.",
+  "repository": "https://github.com/abcmexico/MCP",
+  "required_files": [
+    "package.json",
+    "package-lock.json",
+    "server.js",
+    "scripts/app-state.ps1",
+    "Instalar.ps1",
+    "doctor.ps1",
+    "actualizar.ps1",
+    "README.md",
+    "LICENSE",
+    "LICENCIA-VIGENTE.md",
+    "DISCLAIMER.md"
+  ]
+}

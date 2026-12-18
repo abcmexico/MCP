@@ -1,0 +1,13 @@
+{
+  "name": "mcp-next-ai-drawio-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Codex MCP adapter for Next AI Draw.io with installation, health and session safeguards.",
+  "engines": { "node": ">=22.19.0" },
+  "scripts": { "start": "node server.js", "check": "node --check server.js" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.31.0",
+    "@next-ai-drawio/mcp-server": "0.4.15"
+  }
+}

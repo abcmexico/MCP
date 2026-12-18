@@ -1,0 +1,4 @@
+# Instalar.ps1 genera esta configuración con la ruta local del usuario.
+[mcp_servers.next-ai-drawio]
+command = "node"
+args = ["C:\\Users\\<USUARIO>\\OneDrive\\Documentos\\ChatGPT\\MCP\\mcp-next-ai-drawio-local\\server.js"]
