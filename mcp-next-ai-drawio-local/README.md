@@ -58,7 +58,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 El instalador comprueba Node LTS, detecta Next AI Draw.io Desktop y distingue procesos visibles de ocultos. Si detecta un proceso oculto, pregunta antes de cerrarlo. La carpeta final es `ChatGPT\MCP\mcp-next-ai-drawio-local`. Si ya existe, solicita escribir `RESPALDAR` y crea una copia fechada antes de reemplazarla. Instala las versiones fijadas en `package-lock.json` y actualiza solo el bloque `[mcp_servers.next-ai-drawio]` de Codex, conservando los demás servidores.
 
-El instalador no instala ni actualiza Next AI Draw.io Desktop. Configura el MCP con datos separados en `%USERPROFILE%\.next-ai-drawio-local` para no mezclar diagramas con otra instalación.
+El instalador no instala ni actualiza Next AI Draw.io Desktop. Configura el MCP con datos separados en `%USERPROFILE%\.next-ai-drawio-local` para no mezclar diagramas con otra instalación. Si ya existe el servidor `drawio`, pide confirmación antes de reemplazarlo y respalda `config.toml`; los ajustes `env` del registro anterior no se migran automáticamente.
 
 ### 3. Comprueba y activa
 

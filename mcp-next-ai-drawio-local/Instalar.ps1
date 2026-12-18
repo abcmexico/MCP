@@ -46,7 +46,7 @@ if ($blockCount -gt 1) { throw 'config.toml contiene bloques next-ai-drawio dupl
 if ($officialDrawioCount -gt 1) { throw 'config.toml contiene bloques drawio duplicados. No se modificó nada; elimina el duplicado manualmente y vuelve a ejecutar.' }
 if ($blockCount -gt 0 -and $officialDrawioCount -gt 0) { throw 'Codex ya contiene los servidores drawio y next-ai-drawio; detente y elimina la entrada que no quieras conservar antes de instalar.' }
 if ($officialDrawioCount -eq 1) {
-  $replaceOfficial = Read-Host 'Ya existe el servidor MCP oficial llamado drawio. ¿Quieres reemplazar su registro para evitar duplicados? Escribe REEMPLAZAR; otra respuesta cancela'
+  $replaceOfficial = Read-Host 'Ya existe el servidor MCP oficial llamado drawio. Reemplazarlo elimina sus ajustes específicos de env; se respaldará config.toml. ¿Escribe REEMPLAZAR para continuar; otra respuesta cancela'
   if ($replaceOfficial -cne 'REEMPLAZAR') { throw 'Instalación cancelada; se conservó el servidor drawio existente.' }
 }
 
